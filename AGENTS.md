@@ -8,7 +8,7 @@
 - Keep one unified `External IDs` column across all results tables (include all available DB identifiers there).
 - In tabbed feature results, compute matched adducts per active feature and only count adducts with `> 0` compounds.
 - In results tables, hide adduct sections with `0` compounds; show a single empty-state message only when total matches are `0`.
-- Keep adduct group ordering in results aligned with the adduct order shown in each form.
+- Keep adduct group ordering in results aligned with the adduct order shown in each form, except when the backend flags a `detectedAdduct` (LC-MS / LC-IM-MS), in which case pin the detected adduct first with a clean `"Detected"` badge, accent highlight, and auto-expanded table while keeping remaining adducts in form order.
 - Results table column headers toggle ascending/descending sorting within each table; preserve feature/adduct groups and the initial backend row order until a header is clicked.
 - Default adduct preselection should use the first six currently available options for the active ionization mode, not a hardcoded preferred list.
 - Keep the `Ionization Mode` section visually adjacent to the `Adducts` section because the controls are related.
@@ -16,16 +16,16 @@
 - In CE-MS forms, render buffer options in a limited-height scrollable list (same UX pattern as adduct lists).
 - Keep pathway rendering consistent across all result tables: preserve KEGG pathway hyperlinks via shared normalization (no page-specific divergence).
 - Remove unused legacy pages/routes instead of maintaining parallel deprecated result UIs.
-- Search forms should preselect the baseline default options where those controls exist: `PPM` tolerance mode, positive ionization mode, `ALL` metabolites, and the default databases (`HMDB`, `LIPIDMAPS`, `KEGG`, `INHOUSE`, `FAHFA`). `Clear Input` should reset back to those defaults.
+- Search forms should preselect the baseline default options where those controls exist: `PPM` m/z tolerance mode (except GC-MS fragment m/z tolerance which defaults to `100` `MDA`), `ALL` chemical alphabet (canonical `formulaType` key on non-CE-MS endpoints; `chemical_alphabet` on CE-MS; Deuterium maps `ALL`/`CHNOPS`/`CHNOPSCL` to `ALLD`/`CHNOPSD`/`CHNOPSCLD`), positive ionization mode, `ALL` metabolites, `RP` chromatography mode, `NONE` modifiers, and the default databases (`HMDB`, `LIPIDMAPS`, `KEGG`, `INHOUSE`, `FAHFA`). `Clear Input` should reset back to those defaults.
 - Keep form behavior consistent across searches (naming, tolerance mode wiring, and reset behavior).
 - In CCS Search, default Chemical Alphabet to `ALL` and Buffer Gas to `N2`, including after `Clear Input`.
 - Keep `Deuterium` bundled with `Chemical Alphabet` in forms (rendered directly under/with that control, not detached in a separate section).
 - In numeric multi-value inputs, use only newlines and semicolons as value separators; commas are decimal separators and all API requests must send decimal points.
 - Allow decimal commas in numeric form inputs where numeric values make sense, but normalize submitted payloads to decimal points.
 - Keep spectra textarea formats consistent: use `m/z:intensity` peak entries separated by newlines or semicolons, and use blank lines between multiple composite spectra.
-- In GC-MS Search, treat retention index tolerance as a percentage and show RI error in both absolute and relative (%) forms in results and downloads.
+- In GC-MS Search, support both `PERCENTAGE` (default) and `ABSOLUTE` retention index tolerance modes and `MDA`/`PPM` fragment m/z tolerance (up to 500), and show signed RI error in both absolute and relative (%) forms in results and downloads.
 - In form UI text, use `experimental m/z` terminology for entered m/z readings.
-- Treat Browse Search chemical alphabet filtering as backend-blocked until the backend request/response contract is available.
+- Browse Search supports `formulaType` (with `Deuterium`) and `exactName` filtering on `/api/browse-search`.
 - LC-MS/MS Search uses the batched backend endpoint `lcmsms-search`.
 - In Codex non-interactive shells, `~/.bashrc` returns early so `nvm` is not auto-loaded; run `export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 22` before `node`/`npm` commands.
 - Firefox is installed as a Snap; for concurrent headless screenshots, create the temporary profile and write the screenshot under `$HOME/snap/firefox/common` so both paths are visible through Snap confinement (do not use `/tmp` or `~/.cache`).

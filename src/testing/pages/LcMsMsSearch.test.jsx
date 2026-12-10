@@ -43,6 +43,9 @@ describe("LcMsMsSearch", () => {
                 adduct: "[M+H]+",
                 spectrumSource: "experimental",
                 msmsCosineScore: 1,
+                matchedPeaks: 6,
+                queryPeakCount: 9,
+                libraryPeakCount: 11,
                 collisionEnergy: 40,
                 spectrum: {
                   peaks: [{ mz: 41.305, intensity: 1 }],
@@ -79,13 +82,33 @@ describe("LcMsMsSearch", () => {
     await waitFor(() =>
       expect(axios.post).toHaveBeenCalledWith(
         "/api/lcmsms-search",
-        expect.any(Object),
+        expect.objectContaining({
+          formulaType: "CHNOPS",
+          scoreType: "COSINE",
+          scoreThreshold: 0.5,
+          minMatchedPeaks: 3,
+          removePrecursorPeak: false,
+          metaboliteType: "ALL",
+          databases: ["HMDB", "LIPIDMAPS", "KEGG", "INHOUSE", "FAHFA"],
+          experimentParameters: {
+            ionMode: "POSITIVE",
+            modifierType: "NONE",
+            chromatographyMode: "RP",
+          },
+        }),
         expect.any(Object)
       )
     );
 
+    const groupButton = await screen.findByRole("button", {
+      name: /\[M\+H\]\+ \(1 compound\)/i,
+    });
+    expect(groupButton).toBeInTheDocument();
+
+    await user.click(groupButton);
     expect(
-      await screen.findByRole("button", { name: /\[M\+H\]\+ \(1 compounds\)/i })
+      screen.getByRole("columnheader", { name: "Matched Peaks" })
     ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "6" })).toBeInTheDocument();
   });
 });

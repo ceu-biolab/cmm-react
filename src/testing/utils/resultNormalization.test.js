@@ -116,18 +116,53 @@ describe("resultNormalization search metadata", () => {
     expect(normalized.externalIds).toBe("CAS: 50-00-0; KEGG: C00001");
   });
 
-  it("calculates GC-MS RI error as a percentage of the experimental RI", () => {
-    const normalized = normalizeAnnotation({
+  it("calculates signed GC-MS RI error as a percentage of the experimental RI", () => {
+    const normalizedPositive = normalizeAnnotation({
       gcmsCompound: {
         compoundId: 123,
         dbRI: 1350,
       },
       experimentalRI: 1500,
       deltaRI: 150,
+      matchedPeaks: 7,
+      queryPeakCount: 19,
+      libraryPeakCount: 25,
     });
 
-    expect(normalized.riError).toBe(150);
-    expect(normalized.riErrorPct).toBe(10);
+    expect(normalizedPositive.riError).toBe(150);
+    expect(normalizedPositive.riErrorPct).toBe(10);
+    expect(normalizedPositive.matchedPeaks).toBe(7);
+    expect(normalizedPositive.queryPeakCount).toBe(19);
+    expect(normalizedPositive.libraryPeakCount).toBe(25);
+
+    const normalizedNegative = normalizeAnnotation({
+      gcmsCompound: {
+        compoundId: 124,
+        dbRI: 1650,
+      },
+      experimentalRI: 1500,
+      deltaRI: -150,
+    });
+
+    expect(normalizedNegative.riError).toBe(-150);
+    expect(normalizedNegative.riErrorPct).toBe(-10);
+  });
+
+  it("maps deltaCcs, deltaCcsPct, and dbEffectiveMobility on annotations", () => {
+    const normalized = normalizeAnnotation({
+      compound: {
+        compoundId: 321,
+        compoundName: "Test Lipid",
+        dbCcs: 290.0,
+      },
+      deltaCcs: -1.5,
+      deltaCcsPct: -0.52,
+      dbEffectiveMobility: 1120.5,
+    });
+
+    expect(normalized.ccsError).toBe(-1.5);
+    expect(normalized.ccsErrorPct).toBe(-0.52);
+    expect(normalized.dbEffectiveMobility).toBe(1120.5);
   });
 
   it("does not calculate a relative RI error without a valid reference RI", () => {
