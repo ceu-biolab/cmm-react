@@ -3,6 +3,7 @@ import axios from "axios";
 import TextInput from "../../components/search/TextInput";
 import TextBoxInput from "../../components/search/TextBoxInput";
 import GroupRadio from "../../components/search/GroupRadio";
+import ToleranceRadio from "../../components/search/ToleranceRadio";
 import { ToastContainer, toast } from "react-toastify";
 import MirroredSpectrum from "../../components/search/MirroredSpectrum";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup";
@@ -11,31 +12,43 @@ import { formatApiError } from "../../utils/apiError";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import { singleGroupResultMap } from "../../utils/resultsSummary";
 import {
+  CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
+  toDeuteriumAwareAlphabet,
+} from "../../utils/chemicalAlphabet";
+import {
   parseFlexibleNumber,
+  parseOptionalFlexibleNumber,
   parsePeakList,
   serializePeakListForInput,
 } from "../../utils/numberParsing";
 
-const toDeuteriumAwareAlphabet = (chemicalAlphabet, deuteriumEnabled) => {
-  if (!deuteriumEnabled || chemicalAlphabet === "ALL") {
-    return chemicalAlphabet;
-  }
+const DERIVATIZATION_OPTIONS = [
+  { value: "METHYL_CHLOROFORMATE", label: "Methyl Chloroformate" },
+  { value: "TMS", label: "TMS" },
+  { value: "TBDMS_DERIVATIZATION", label: "TBDMS Derivatization" },
+];
 
-  if (chemicalAlphabet === "CHNOPS") {
-    return "CHNOPSD";
-  }
+const COLUMN_TYPE_OPTIONS = [
+  { value: "SEMISTANDARD_NON_POLAR", label: "Semi-Standard Non-Polar" },
+  { value: "STANDARD_NON_POLAR", label: "Standard Non-Polar" },
+  { value: "STANDARD_POLAR", label: "Standard Polar" },
+];
 
-  if (chemicalAlphabet === "CHNOPSCL") {
-    return "CHNOPSCLD";
-  }
+const RI_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "Absolute" },
+];
 
-  return chemicalAlphabet;
+const GCMS_MAX_MZ_TOLERANCE = {
+  ppm: 500,
+  mda: 500,
 };
 
 const toSpectrumPeaks = (spectrum = []) =>
   Array.isArray(spectrum)
-    ? spectrum.map(({ mzValue, intensity }) => ({
-        mz: mzValue,
+    ? spectrum.map(({ mzValue, mz, intensity }) => ({
+        mz: mzValue ?? mz,
         intensity,
       }))
     : [];
@@ -49,15 +62,22 @@ const getGcmsResultSource = (rawResults) => {
 };
 
 const GcMsSearch = () => {
-  const [formState, setFormState] = useState({
+  const createInitialFormState = () => ({
     spectrum: "",
     retentionIndex: "",
     retentionIndexTolerance: "",
+    riToleranceMode: "PERCENTAGE",
+    mzTolerance: "100",
+    mzToleranceMode: "MDA",
     derivatizationMethod: "",
     columnType: "",
-    chemicalAlphabet: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
+    scoreThreshold: "0.3",
+    minMatchedPeaks: "1",
   });
+
+  const [formState, setFormState] = useState(createInitialFormState);
 
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -65,7 +85,6 @@ const GcMsSearch = () => {
   const [selectedMatchKey, setSelectedMatchKey] = useState(null);
 
   const loadDemoData = () => {
-    console.log("Loading demo data...");
     setFormState({
       spectrum: serializePeakListForInput([
         { mz: 115.0376, intensity: 100.0 },
@@ -90,24 +109,20 @@ const GcMsSearch = () => {
       ]),
       retentionIndex: "1500",
       retentionIndexTolerance: "10",
+      riToleranceMode: "PERCENTAGE",
+      mzTolerance: "100",
+      mzToleranceMode: "MDA",
       derivatizationMethod: "METHYL_CHLOROFORMATE",
       columnType: "STANDARD_NON_POLAR",
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
+      scoreThreshold: "0.3",
+      minMatchedPeaks: "1",
     });
   };
 
   const clearInput = () => {
-    console.log("Clearing input...");
-    setFormState({
-      spectrum: "",
-      retentionIndex: "",
-      retentionIndexTolerance: "",
-      derivatizationMethod: "",
-      columnType: "",
-      chemicalAlphabet: "",
-      deuterium: false,
-    });
+    setFormState(createInitialFormState());
   };
 
   useEffect(() => {
@@ -119,22 +134,48 @@ const GcMsSearch = () => {
 
     setFormState((prev) => ({
       ...prev,
-      [name]: type === "checkbox" ? checked : value || null,
+      [name]: type === "checkbox" ? checked : value ?? "",
     }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
 
     const { peaks, invalids } = parsePeakList(formState.spectrum);
 
     if (invalids.length) {
       toast.dismiss();
-      toast.error("Spectrum must use m/z:intensity peaks separated by new lines or semicolons.");
-      setLoading(false);
+      toast.error(
+        "Spectrum must use m/z:intensity peaks separated by new lines or semicolons."
+      );
       return;
     }
+
+    const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
+    if (
+      formState.scoreThreshold !== "" &&
+      (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
+    ) {
+      toast.dismiss();
+      toast.error("Score threshold must be a number between 0 and 1.");
+      return;
+    }
+
+    const minMatchedPeaks = parseOptionalFlexibleNumber(
+      formState.minMatchedPeaks
+    );
+    if (
+      formState.minMatchedPeaks !== "" &&
+      (minMatchedPeaks === null ||
+        !Number.isInteger(minMatchedPeaks) ||
+        minMatchedPeaks < 1)
+    ) {
+      toast.dismiss();
+      toast.error("Minimum matched peaks must be an integer greater than or equal to 1.");
+      return;
+    }
+
+    setLoading(true);
 
     const spectrumPairs = peaks.map((peak) => ({
       mzValue: peak.mz,
@@ -147,13 +188,18 @@ const GcMsSearch = () => {
       retentionIndexTolerance: parseFlexibleNumber(
         formState.retentionIndexTolerance
       ),
+      riToleranceMode: formState.riToleranceMode,
+      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
+      mzToleranceMode: formState.mzToleranceMode,
       derivatizationMethod: formState.derivatizationMethod,
       columnType: formState.columnType,
-      chemicalAlphabet: toDeuteriumAwareAlphabet(
-        formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
       deuterium: formState.deuterium,
+      ...(scoreThreshold !== null ? { scoreThreshold } : {}),
+      ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
     };
 
     console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
@@ -288,13 +334,12 @@ const GcMsSearch = () => {
         style={{ cursor: loading ? "wait" : "default" }}
       >
         <form onSubmit={handleSubmit}>
-          <div className="grid-container">
+          <div className="grid-container-search-flow">
             <TextBoxInput
               label="Spectrum"
               name="spectrum"
               value={formState.spectrum}
               onChange={handleChange}
-              className="box-input-gcms"
               validationMode="spectrum"
             />
 
@@ -304,26 +349,52 @@ const GcMsSearch = () => {
               value={formState.retentionIndex}
               onChange={handleChange}
               placeholder="Enter RI"
-              className="input-gcms"
+              type="number"
             />
 
-            <TextInput
-              label="Retention Index Tolerance (%)"
-              name="retentionIndexTolerance"
-              value={formState.retentionIndexTolerance}
+            <ToleranceRadio
+              label="Retention Index Tolerance"
+              toleranceValue={formState.retentionIndexTolerance}
+              mzToleranceMode={formState.riToleranceMode}
               onChange={handleChange}
-              placeholder="Enter RI tolerance (%)"
-              className="input-gcms"
-              type="number"
+              unitOptions={RI_TOLERANCE_MODE_OPTIONS}
+              inputName="retentionIndexTolerance"
+              modeName="riToleranceMode"
+            />
+
+            <ToleranceRadio
+              label="Fragment m/z Tolerance"
+              toleranceValue={formState.mzTolerance}
+              mzToleranceMode={formState.mzToleranceMode}
+              onChange={handleChange}
+              unitOptions={["MDA", "PPM"]}
+              inputName="mzTolerance"
+              modeName="mzToleranceMode"
+              maxByMode={GCMS_MAX_MZ_TOLERANCE}
+            />
+
+            <GroupRadio
+              label="Derivatization Method"
+              name="derivatizationMethod"
+              value={formState.derivatizationMethod}
+              options={DERIVATIZATION_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <GroupRadio
+              label="Column Type"
+              name="columnType"
+              value={formState.columnType}
+              options={COLUMN_TYPE_OPTIONS}
+              onChange={handleChange}
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemicalAlphabet"
-              value={formState.chemicalAlphabet}
-              options={["ALL", "CHNOPS", "CHNOPSCL"]}
+              name="formulaType"
+              value={formState.formulaType}
+              options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chem-alph-gcms"
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -336,25 +407,22 @@ const GcMsSearch = () => {
               </label>
             </GroupRadio>
 
-            <GroupRadio
-              label="Derivatization Method"
-              name="derivatizationMethod"
-              value={formState.derivatizationMethod}
-              options={["METHYL_CHLOROFORMATE", "TMS"]}
+            <TextInput
+              label="Score Threshold (0–1)"
+              name="scoreThreshold"
+              value={formState.scoreThreshold}
               onChange={handleChange}
-              className="metabolites-gcms"
+              placeholder="0.3"
+              type="number"
             />
 
-            <GroupRadio
-              label="Column Type"
-              name="columnType"
-              value={formState.columnType}
-              options={[
-                "SEMISTANDARD_NON_POLAR",
-                "STANDARD_NON_POLAR",
-              ]}
+            <TextInput
+              label="Min Matched Peaks"
+              name="minMatchedPeaks"
+              value={formState.minMatchedPeaks}
               onChange={handleChange}
-              className="ionization-gcms"
+              placeholder="1"
+              type="number"
             />
           </div>
 
