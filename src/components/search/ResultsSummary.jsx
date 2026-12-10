@@ -27,14 +27,19 @@ const DEFAULT_EXPORT_COLUMNS = [
   { header: "Adduct Score", key: "adductScore" },
   { header: "Ionization Score", key: "ionizationScore" },
   { header: "Cosine Score", key: "gcmsCosineScore" },
+  { header: "Matched Peaks", key: "matchedPeaks" },
+  { header: "Query Peaks", key: "queryPeakCount" },
+  { header: "Library Peaks", key: "libraryPeakCount" },
   { header: "RI Error (absolute)", key: "riError" },
   { header: "RI Error (%)", key: "riErrorPct" },
+  { header: "DB Eff. Mobility", key: "dbEffectiveMobility" },
   { header: "Mobility Error (%)", key: "mobilityErrorPct" },
   { header: "RMT Error (%)", key: "rmtErrorPct" },
   { header: "Relative MT", key: "relativeMt" },
   { header: "Absolute MT", key: "absoluteMt" },
-  { header: "CCS Error", key: "ccsError" },
   { header: "DB CCS", key: "dbCcs" },
+  { header: "CCS Error (Å²)", key: "ccsError" },
+  { header: "CCS Error (%)", key: "ccsErrorPct" },
   { header: "Spectrum Source", key: "spectrumSource" },
   { header: "MS/MS Cosine Score", key: "msmsCosineScore" },
   { header: "Collision Energy", key: "collisionEnergy" },
@@ -52,6 +57,7 @@ const ResultsSummary = ({
   hiddenExportKeys = [],
   compact = false,
   groupedExport = false,
+  detectedLabel = null,
 }) => {
   const groupedResults = Object.entries(results).map(([label, compounds]) => ({
     label,
@@ -143,12 +149,25 @@ const ResultsSummary = ({
 
       <div className="results-summary-col-3">
         <ul>
-          {groupedResults.map((group) => (
-            <li key={group.label}>
-              {group.label}: {group.compounds.length} compound
-              {group.compounds.length !== 1 ? "s" : ""}
-            </li>
-          ))}
+          {groupedResults.map((group) => {
+            const isDetected = Boolean(detectedLabel && group.label === detectedLabel);
+            return (
+              <li
+                key={group.label}
+                className={isDetected ? "is-detected" : ""}
+              >
+                <span>
+                  {group.label}: {group.compounds.length} compound
+                  {group.compounds.length !== 1 ? "s" : ""}
+                </span>
+                {isDetected && (
+                  <span className="detected-adduct-badge detected-adduct-badge--compact">
+                    Detected
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
 

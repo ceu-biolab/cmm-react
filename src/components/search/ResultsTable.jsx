@@ -251,6 +251,36 @@ const getColumns = (normalizedResults, options = {}) => {
           },
         ]
       : []),
+    ...(hasAny("matchedPeaks")
+      ? [
+          {
+            header: "Matched Peaks",
+            key: "matchedPeaks",
+            type: "number",
+            digits: 0,
+          },
+        ]
+      : []),
+    ...(hasAny("queryPeakCount")
+      ? [
+          {
+            header: "Query Peaks",
+            key: "queryPeakCount",
+            type: "number",
+            digits: 0,
+          },
+        ]
+      : []),
+    ...(hasAny("libraryPeakCount")
+      ? [
+          {
+            header: "Library Peaks",
+            key: "libraryPeakCount",
+            type: "number",
+            digits: 0,
+          },
+        ]
+      : []),
     ...(hasAny("riError")
       ? [
           {
@@ -271,11 +301,24 @@ const getColumns = (normalizedResults, options = {}) => {
           },
         ]
       : []),
+    ...(hasAny("dbEffectiveMobility")
+      ? [
+          {
+            header: "DB Eff. Mobility",
+            key: "dbEffectiveMobility",
+            type: "number",
+            digits: 4,
+          },
+        ]
+      : []),
     ...(hasAny("dbCcs")
       ? [{ header: "DB CCS", key: "dbCcs", type: "number", digits: 3 }]
       : []),
     ...(hasAny("ccsError")
-      ? [{ header: "CCS Error", key: "ccsError", type: "number", digits: 3 }]
+      ? [{ header: "CCS Error (Å²)", key: "ccsError", type: "number", digits: 3 }]
+      : []),
+    ...(hasAny("ccsErrorPct")
+      ? [{ header: "CCS Error (%)", key: "ccsErrorPct", type: "number", digits: 2 }]
       : []),
     ...visibleExtraColumns,
     { header: "External IDs", key: "externalIds", type: "identifiers" },

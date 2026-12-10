@@ -1,5 +1,27 @@
 import { parseFlexibleNumber } from "../../utils/numberParsing";
 
+const DEFAULT_MAX_BY_MODE = {
+  ppm: 100,
+  mda: 100,
+  da: 0.1,
+  percentage: 100,
+};
+
+const normalizeUnitOption = (option) => {
+  if (option && typeof option === "object") {
+    const value = String(option.value ?? "");
+    return {
+      value,
+      label: String(option.label ?? value),
+    };
+  }
+  const value = String(option ?? "");
+  return {
+    value,
+    label: value,
+  };
+};
+
 const ToleranceRadio = ({
   label = "Tolerance",
   toleranceValue,
@@ -8,21 +30,25 @@ const ToleranceRadio = ({
   inputName = "tolerance",
   modeName = "mzToleranceMode",
   unitOptions = ["PPM", "MDA"],
+  maxByMode = {},
   className = "",
 }) => {
   const resolveMaxTolerance = (mode) => {
     const normalizedMode = String(mode || "").trim().toLowerCase();
+    const normalizedOverrides = Object.entries(maxByMode || {}).reduce(
+      (acc, [key, value]) => {
+        acc[String(key).trim().toLowerCase()] = value;
+        return acc;
+      },
+      {}
+    );
 
-    if (normalizedMode === "ppm") {
-      return 100;
+    if (Object.hasOwn(normalizedOverrides, normalizedMode)) {
+      return normalizedOverrides[normalizedMode];
     }
 
-    if (normalizedMode === "mda") {
-      return 100;
-    }
-
-    if (normalizedMode === "da") {
-      return 0.1;
+    if (Object.hasOwn(DEFAULT_MAX_BY_MODE, normalizedMode)) {
+      return DEFAULT_MAX_BY_MODE[normalizedMode];
     }
 
     return null;
@@ -78,19 +104,22 @@ const ToleranceRadio = ({
         value={toleranceValue}
         onChange={handleToleranceChange}
       />
-      {unitOptions.map((unit) => (
-        <label key={unit}>
-          <input
-            className="radio"
-            type="radio"
-            name={modeName}
-            value={unit}
-            checked={mzToleranceMode === unit}
-            onChange={handleModeChange}
-          />
-          {unit}
-        </label>
-      ))}
+      {unitOptions.map((option) => {
+        const unit = normalizeUnitOption(option);
+        return (
+          <label key={unit.value}>
+            <input
+              className="radio"
+              type="radio"
+              name={modeName}
+              value={unit.value}
+              checked={mzToleranceMode === unit.value}
+              onChange={handleModeChange}
+            />
+            {unit.label}
+          </label>
+        );
+      })}
     </div>
   );
 };

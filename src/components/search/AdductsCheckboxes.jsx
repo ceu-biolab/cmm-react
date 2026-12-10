@@ -42,6 +42,7 @@ const FALLBACK_ADDUCTS = {
     "[M+IsoProp+H]+",
     "[M+IsoProp+Na+H]+",
     "[M+NH4-H2O]+",
+    "[M]+",
   ],
   negative: [
     "[M-H]-",

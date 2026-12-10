@@ -21,7 +21,7 @@ const toRelativeErrorPercent = (absoluteError, referenceValue) => {
     return null;
   }
 
-  return Math.abs(normalizedAbsoluteError / normalizedReferenceValue) * 100;
+  return (normalizedAbsoluteError / normalizedReferenceValue) * 100;
 };
 
 const normalizeIdentifier = (value) => {
@@ -403,11 +403,23 @@ export const normalizeCompound = (rawCompound = {}) => {
     gcmsCosineScore: toMaybeNumber(
       firstMeaningfulValue(rawCompound, ["gcmsCosineScore"])
     ),
+    matchedPeaks: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["matchedPeaks"])
+    ),
+    queryPeakCount: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["queryPeakCount"])
+    ),
+    libraryPeakCount: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["libraryPeakCount"])
+    ),
     riError,
     riErrorPct:
       toMaybeNumber(firstMeaningfulValue(rawCompound, ["riErrorPct"])) ??
       toRelativeErrorPercent(riError, experimentalRI),
     experimentalRI,
+    dbEffectiveMobility: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["dbEffectiveMobility"])
+    ),
     mobilityErrorPct: toMaybeNumber(
       firstMeaningfulValue(rawCompound, [
         "mobilityErrorPct",
@@ -426,6 +438,9 @@ export const normalizeCompound = (rawCompound = {}) => {
     ccsError: toMaybeNumber(
       firstMeaningfulValue(rawCompound, ["ccsError", "deltaCcs", "ccsDifference"])
     ),
+    ccsErrorPct: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["ccsErrorPct", "deltaCcsPct"])
+    ),
     dbCcs: toMaybeNumber(
       firstMeaningfulValue(rawCompound, [
         "dbCcs",
@@ -433,6 +448,12 @@ export const normalizeCompound = (rawCompound = {}) => {
         "referenceCcs",
         "databaseCcs",
       ])
+    ),
+    msmsCosineScore: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["msmsCosineScore", "cosineScore"])
+    ),
+    collisionEnergy: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["collisionEnergy"])
     ),
     spectrumSource: firstMeaningfulValue(rawCompound, [
       "spectrumSource",
@@ -468,18 +489,33 @@ export const normalizeAnnotation = (annotation = {}, fallbackId = null) => {
       normalizedAnnotation.ionizationScore ?? normalizedCompound.ionizationScore,
     gcmsCosineScore:
       normalizedAnnotation.gcmsCosineScore ?? normalizedCompound.gcmsCosineScore,
+    matchedPeaks:
+      normalizedAnnotation.matchedPeaks ?? normalizedCompound.matchedPeaks,
+    queryPeakCount:
+      normalizedAnnotation.queryPeakCount ?? normalizedCompound.queryPeakCount,
+    libraryPeakCount:
+      normalizedAnnotation.libraryPeakCount ?? normalizedCompound.libraryPeakCount,
     riError: normalizedAnnotation.riError ?? normalizedCompound.riError,
     riErrorPct:
       normalizedAnnotation.riErrorPct ?? normalizedCompound.riErrorPct,
     experimentalRI:
       normalizedAnnotation.experimentalRI ?? normalizedCompound.experimentalRI,
+    dbEffectiveMobility:
+      normalizedAnnotation.dbEffectiveMobility ??
+      normalizedCompound.dbEffectiveMobility,
     mobilityErrorPct:
       normalizedAnnotation.mobilityErrorPct ?? normalizedCompound.mobilityErrorPct,
     rmtErrorPct: normalizedAnnotation.rmtErrorPct ?? normalizedCompound.rmtErrorPct,
     relativeMt: normalizedAnnotation.relativeMt ?? normalizedCompound.relativeMt,
     absoluteMt: normalizedAnnotation.absoluteMt ?? normalizedCompound.absoluteMt,
     ccsError: normalizedAnnotation.ccsError ?? normalizedCompound.ccsError,
+    ccsErrorPct:
+      normalizedAnnotation.ccsErrorPct ?? normalizedCompound.ccsErrorPct,
     dbCcs: normalizedAnnotation.dbCcs ?? normalizedCompound.dbCcs,
+    msmsCosineScore:
+      normalizedAnnotation.msmsCosineScore ?? normalizedCompound.msmsCosineScore,
+    collisionEnergy:
+      normalizedAnnotation.collisionEnergy ?? normalizedCompound.collisionEnergy,
     spectrumSource:
       normalizedAnnotation.spectrumSource ?? normalizedCompound.spectrumSource,
   };

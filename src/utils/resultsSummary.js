@@ -79,11 +79,26 @@ export const buildGroupedResultsView = (
     fallbackLabel = "Group",
     outputLabelKey = "adduct",
     outputCompoundsKey = "compounds",
+    detectedLabel = null,
   } = {}
 ) => {
+  const detectedFromGroups =
+    ensureArray(groups).find((group) => Boolean(group?.detected))?.[labelKey] ||
+    null;
+  const resolvedDetectedLabel = detectedLabel || detectedFromGroups || null;
+
+  const orderedExpectedLabels = resolvedDetectedLabel
+    ? [
+        resolvedDetectedLabel,
+        ...ensureArray(expectedLabels).filter(
+          (label) => label !== resolvedDetectedLabel
+        ),
+      ]
+    : expectedLabels;
+
   const summaryResults = groupsToResultMapWithExpectedLabels(
     groups,
-    expectedLabels,
+    orderedExpectedLabels,
     {
       labelKey,
       compoundsKey,
@@ -100,14 +115,22 @@ export const buildGroupedResultsView = (
     {}
   );
 
+  const displayGroups = resultMapToGroups(populatedSummaryResults, {
+    labelKey: outputLabelKey,
+    compoundsKey: outputCompoundsKey,
+  }).map((group) => ({
+    ...group,
+    detected:
+      Boolean(resolvedDetectedLabel) &&
+      group[outputLabelKey] === resolvedDetectedLabel,
+  }));
+
   return {
     summaryResults,
-    displayGroups: resultMapToGroups(populatedSummaryResults, {
-      labelKey: outputLabelKey,
-      compoundsKey: outputCompoundsKey,
-    }),
+    displayGroups,
     matchedGroupCount: countMatchedGroups(summaryResults),
     hasCompounds: hasAnyCompounds(summaryResults),
+    detectedAdduct: resolvedDetectedLabel,
   };
 };
 
