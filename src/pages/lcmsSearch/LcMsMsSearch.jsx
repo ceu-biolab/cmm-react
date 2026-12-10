@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
+import TextInput from "../../components/search/TextInput.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import SpectrumGraph from "../../components/search/SpectrumGraph.jsx";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
+import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx";
 import MirroredSpectrum from "../../components/search/MirroredSpectrum.jsx";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup.jsx";
 import ResultsSummary from "../../components/search/ResultsSummary.jsx";
@@ -17,11 +19,27 @@ import {
 } from "../../utils/resultsSummary";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  DEFAULT_DATABASES,
+  toggleDatabaseSelection,
+} from "../../utils/databaseSelection";
+import {
+  CHROMATOGRAPHY_MODE_OPTIONS,
+  CID_ENERGY_OPTIONS,
+  DEFAULT_CHROMATOGRAPHY_MODE,
+  DEFAULT_CID_ENERGY,
+  DEFAULT_MODIFIER_TYPE,
+  DEFAULT_SCORE_TYPE,
+  MODIFIER_OPTIONS,
+  SCORE_TYPE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   parseFlexibleNumber,
   parseNumberList,
+  parseOptionalFlexibleNumber,
   parsePeakList,
   serializeNumberListForInput,
   serializePeakListForInput,
@@ -196,6 +214,7 @@ const groupHitsByAdduct = (hits, featureIndex) =>
 
       acc[adduct].compounds.push({
         ...compound,
+        scores: firstDefined(hit?.scores, compound?.scores),
         finalScore: firstDefined(
           hit?.finalScore,
           hit?.lcmsmsScore,
@@ -221,6 +240,15 @@ const groupHitsByAdduct = (hits, featureIndex) =>
           hit?.msmsCosineScore,
           hit?.cosineScore,
           compound?.msmsCosineScore
+        ),
+        matchedPeaks: firstDefined(hit?.matchedPeaks, compound?.matchedPeaks),
+        queryPeakCount: firstDefined(
+          hit?.queryPeakCount,
+          compound?.queryPeakCount
+        ),
+        libraryPeakCount: firstDefined(
+          hit?.libraryPeakCount,
+          compound?.libraryPeakCount
         ),
         deltaPpmPrecursorIon: firstDefined(
           hit?.deltaPpmPrecursorIon,
@@ -330,10 +358,17 @@ const LcMsMsSearch = () => {
     toleranceModeFragments: "MDA",
     ionizationMode: "POSITIVE",
     adducts: [],
-    chemicalAlphabet: "CHNOPS",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
-    CIDEnergy: "",
-    scoreType: "COSINE",
+    databases: DEFAULT_DATABASES,
+    metaboliteType: "ALL",
+    chromatographyMode: DEFAULT_CHROMATOGRAPHY_MODE,
+    modifierType: DEFAULT_MODIFIER_TYPE,
+    CIDEnergy: DEFAULT_CID_ENERGY,
+    scoreType: DEFAULT_SCORE_TYPE,
+    scoreThreshold: "0.5",
+    minMatchedPeaks: "3",
+    removePrecursorPeak: false,
     spectrumSource: "ALL",
   });
 
@@ -357,10 +392,17 @@ const LcMsMsSearch = () => {
       toleranceModeFragments: "MDA",
       ionizationMode: "POSITIVE",
       adducts: ["[M+H]+"],
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
+      databases: DEFAULT_DATABASES,
+      metaboliteType: "ALL",
+      chromatographyMode: DEFAULT_CHROMATOGRAPHY_MODE,
+      modifierType: DEFAULT_MODIFIER_TYPE,
       CIDEnergy: "HIGH",
       scoreType: "COSINE",
+      scoreThreshold: "0.5",
+      minMatchedPeaks: "3",
+      removePrecursorPeak: false,
       spectrumSource: "experimental",
     });
   };
@@ -381,7 +423,14 @@ const LcMsMsSearch = () => {
     const { name, value, type, checked } = e.target;
 
     if (type === "checkbox") {
-      setFormState((prev) => ({ ...prev, [name]: checked }));
+      if (name === "databases") {
+        setFormState((prev) => ({
+          ...prev,
+          databases: toggleDatabaseSelection(prev.databases, value, checked),
+        }));
+      } else {
+        setFormState((prev) => ({ ...prev, [name]: checked }));
+      }
       return;
     }
 
@@ -442,6 +491,28 @@ const LcMsMsSearch = () => {
       return;
     }
 
+    const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
+    if (
+      formState.scoreThreshold !== "" &&
+      (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
+    ) {
+      alert("Score threshold must be a number between 0 and 1.");
+      return;
+    }
+
+    const minMatchedPeaks = parseOptionalFlexibleNumber(
+      formState.minMatchedPeaks
+    );
+    if (
+      formState.minMatchedPeaks !== "" &&
+      (minMatchedPeaks === null ||
+        !Number.isInteger(minMatchedPeaks) ||
+        minMatchedPeaks < 1)
+    ) {
+      alert("Minimum matched peaks must be an integer greater than or equal to 1.");
+      return;
+    }
+
     setLoading(true);
 
     const formattedData = {
@@ -458,13 +529,23 @@ const LcMsMsSearch = () => {
       fragmentsMZsIntensitiesList:
         featurePayload.fragmentsMZsIntensitiesList,
       scoreType: formState.scoreType,
+      ...(scoreThreshold !== null ? { scoreThreshold } : {}),
+      ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
+      removePrecursorPeak: formState.removePrecursorPeak,
       spectrumSource: formState.spectrumSource,
       rtValues: featurePayload.rtValues,
-      chemicalAlphabet: toDeuteriumAwareAlphabet(
-        formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
       deuterium: formState.deuterium,
+      ...(formState.databases.length ? { databases: formState.databases } : {}),
+      metaboliteType: formState.metaboliteType,
+      experimentParameters: {
+        ionMode: formState.ionizationMode,
+        modifierType: formState.modifierType,
+        chromatographyMode: formState.chromatographyMode,
+      },
     };
 
     console.log("Sending to backend:", formattedData);
@@ -583,13 +664,12 @@ const LcMsMsSearch = () => {
         style={{ cursor: loading ? "wait" : "default" }}
       >
         <form onSubmit={handleSubmit}>
-          <div className="grid-container-lcmsms-batch">
+          <div className="grid-container-search-flow">
             <TextBoxInput
-              label="Precursor Ion m/z Values"
+              label="Precursor Ion Experimental m/z Values"
               name="precursorIonMZValues"
               value={formState.precursorIonMZValues}
               onChange={handleChange}
-              className="precursor-values-lcmsms"
             />
 
             <TextBoxInput
@@ -597,7 +677,6 @@ const LcMsMsSearch = () => {
               name="rtValues"
               value={formState.rtValues}
               onChange={handleChange}
-              className="rt-values-lcmsms"
             />
 
             <TextBoxInput
@@ -605,7 +684,6 @@ const LcMsMsSearch = () => {
               name="spectraBlocks"
               value={formState.spectraBlocks}
               onChange={handleChange}
-              className="spectra-blocks-lcmsms"
               validationMode="compositeSpectrum"
             />
 
@@ -614,10 +692,9 @@ const LcMsMsSearch = () => {
               toleranceValue={formState.tolerancePrecursorIon}
               mzToleranceMode={formState.toleranceModePrecursorIon}
               onChange={handleChange}
-              unitOptions={["PPM", "Da"]}
+              unitOptions={["PPM", "MDA"]}
               inputName="tolerancePrecursorIon"
               modeName="toleranceModePrecursorIon"
-              className="ion-tolerance-lcmsms"
             />
 
             <ToleranceRadio
@@ -628,25 +705,85 @@ const LcMsMsSearch = () => {
               mzToleranceMode={formState.toleranceModeFragments}
               unitOptions={["PPM", "MDA"]}
               onChange={handleChange}
-              className="mz-tolerance-lcmsms"
             />
 
             <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={["POSITIVE", "NEGATIVE"]}
+              label="Score Type"
+              name="scoreType"
+              value={formState.scoreType}
+              options={SCORE_TYPE_OPTIONS}
               onChange={handleChange}
-              className="ionization-div-lcmsms"
+            />
+
+            <GroupRadio
+              label="Ionization Voltage"
+              name="CIDEnergy"
+              value={formState.CIDEnergy}
+              options={CID_ENERGY_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <GroupRadio
+              label="Spectrum Source"
+              name="spectrumSource"
+              value={formState.spectrumSource}
+              options={SPECTRUM_SOURCE_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <TextInput
+              label="Score Threshold (0–1)"
+              name="scoreThreshold"
+              value={formState.scoreThreshold}
+              onChange={handleChange}
+              placeholder="0.5"
+              type="number"
+            />
+
+            <TextInput
+              label="Min Matched Peaks"
+              name="minMatchedPeaks"
+              value={formState.minMatchedPeaks}
+              onChange={handleChange}
+              placeholder="3"
+              type="number"
+            />
+
+            <div className="form-checkbox-field">
+              <label className="inner-column-label">Precursor Filtering</label>
+              <label className="form-checkbox-label">
+                <input
+                  type="checkbox"
+                  name="removePrecursorPeak"
+                  checked={formState.removePrecursorPeak}
+                  onChange={handleChange}
+                />
+                Remove Precursor Peak
+              </label>
+            </div>
+
+            <GroupRadio
+              label="Chromatography Mode"
+              name="chromatographyMode"
+              value={formState.chromatographyMode}
+              options={CHROMATOGRAPHY_MODE_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <GroupRadio
+              label="Modifiers"
+              name="modifierType"
+              value={formState.modifierType}
+              options={MODIFIER_OPTIONS}
+              onChange={handleChange}
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemicalAlphabet"
-              value={formState.chemicalAlphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chem-alph-lcmsms"
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -660,21 +797,24 @@ const LcMsMsSearch = () => {
             </GroupRadio>
 
             <GroupRadio
-              label="Ionization Voltage"
-              name="CIDEnergy"
-              value={formState.CIDEnergy}
-              options={["LOW", "MED", "HIGH", "ALL"]}
+              label="Metabolites"
+              name="metaboliteType"
+              value={formState.metaboliteType}
+              options={["ALL", "ONLYLIPIDS"]}
               onChange={handleChange}
-              className="ionization-volt-div-lcmsms"
+            />
+
+            <DatabasesCheckboxes
+              selectedDatabases={formState.databases}
+              onChange={handleChange}
             />
 
             <GroupRadio
-              label="Spectrum Source"
-              name="spectrumSource"
-              value={formState.spectrumSource}
-              options={SPECTRUM_SOURCE_OPTIONS}
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={["POSITIVE", "NEGATIVE"]}
               onChange={handleChange}
-              className="spectrum-source-lcmsms"
             />
 
             <AdductsCheckboxes
@@ -682,7 +822,6 @@ const LcMsMsSearch = () => {
               onSelectionChange={handleAdductsChange}
               ionizationMode={formState.ionizationMode}
               name="adducts"
-              className="adducts-container-lcmsms"
             />
           </div>
 

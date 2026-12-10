@@ -19,28 +19,17 @@ import {
 } from "../../utils/ceMsOptions";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
+  CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
+  toDeuteriumAwareAlphabet,
+} from "../../utils/chemicalAlphabet";
+import {
   buildFeatureSummaryResults,
   buildGroupedResultsView,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
 import { parseFlexibleNumber, parseRequiredNumberList } from "../../utils/numberParsing";
-
-const toDeuteriumAwareAlphabet = (chemicalAlphabet, deuteriumEnabled) => {
-  if (!deuteriumEnabled || chemicalAlphabet === "ALL") {
-    return chemicalAlphabet;
-  }
-
-  if (chemicalAlphabet === "CHNOPS") {
-    return "CHNOPSD";
-  }
-
-  if (chemicalAlphabet === "CHNOPSCL") {
-    return "CHNOPSCLD";
-  }
-
-  return chemicalAlphabet;
-};
 
 const formatFeatureNumber = (value, digits = 4) => {
   const parsed = Number(value);
@@ -59,7 +48,7 @@ const CeMsRmtSearch = () => {
     temperature: "",
     polarity: "",
     rmt_reference: "",
-    chemical_alphabet: "",
+    chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
     ion_mode: "positive",
     adducts: [],
@@ -339,7 +328,7 @@ const CeMsRmtSearch = () => {
               toleranceValue={formState.tolerance}
               mzToleranceMode={formState.tolerance_mode}
               onChange={handleChange}
-              unitOptions={["PPM", "DA"]}
+              unitOptions={["PPM", "MDA"]}
               inputName="tolerance"
               modeName="tolerance_mode"
               className="tolerance-im-ms"
@@ -360,7 +349,7 @@ const CeMsRmtSearch = () => {
               label="Chemical Alphabet"
               name="chemical_alphabet"
               value={formState.chemical_alphabet}
-              options={["ALL", "CHNOPS", "CHNOPSCL"]}
+              options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chem-alph-im-ms"
             >
@@ -487,7 +476,11 @@ const CeMsRmtSearch = () => {
                     >
                       Feature {featureIndex + 1} | m/z{" "}
                       {formatFeatureNumber(featureObj.feature?.mzValue, 4)} | RMT{" "}
-                      {formatFeatureNumber(featureObj.submittedRmt, 3)}
+                      {formatFeatureNumber(
+                        featureObj.feature?.relativeMigrationTime ??
+                          featureObj.submittedRmt,
+                        3
+                      )}
                     </button>
                   ))}
                 </div>

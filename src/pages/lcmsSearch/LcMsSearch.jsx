@@ -20,6 +20,17 @@ import {
   toggleDatabaseSelection,
 } from "../../utils/databaseSelection";
 import {
+  CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
+  toDeuteriumAwareAlphabet,
+} from "../../utils/chemicalAlphabet";
+import {
+  CHROMATOGRAPHY_MODE_OPTIONS,
+  DEFAULT_CHROMATOGRAPHY_MODE,
+  DEFAULT_MODIFIER_TYPE,
+  MODIFIER_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   parseCompositeSpectra,
   parseFlexibleNumber,
   parseRequiredNumberList,
@@ -38,9 +49,10 @@ const LcMsSearch = () => {
     compositeSpectrum: "",
     tolerance: "",
     mzToleranceMode: "PPM",
-    chemicalAlphabet: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
-    modifiersType: "",
+    modifiersType: DEFAULT_MODIFIER_TYPE,
+    chromatographyMode: DEFAULT_CHROMATOGRAPHY_MODE,
     ionizationMode: "POSITIVE",
     metaboliteType: "ALL",
     adductsString: [],
@@ -230,9 +242,10 @@ const LcMsSearch = () => {
         ]
       ),
 
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
-      modifiersType: "none",
+      modifiersType: DEFAULT_MODIFIER_TYPE,
+      chromatographyMode: DEFAULT_CHROMATOGRAPHY_MODE,
     });
   };
 
@@ -311,14 +324,17 @@ const LcMsSearch = () => {
 
     const formattedData = {
       mz: parseRequiredNumberList(formState.mz),
-
       retentionTimes: parseRequiredNumberList(formState.retentionTimes),
       compositeSpectrum,
       tolerance: parseFlexibleNumber(formState.tolerance),
       mzToleranceMode: formState.mzToleranceMode,
-      chemicalAlphabet: formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
+        formState.deuterium
+      ),
       deuterium: formState.deuterium,
       modifiersType: formState.modifiersType,
+      chromatographyMode: formState.chromatographyMode,
       ionizationMode: formState.ionizationMode,
       metaboliteType: formState.metaboliteType,
       adductsString: formState.adductsString,
@@ -341,6 +357,7 @@ const LcMsSearch = () => {
         const annotationsByAdducts =
           item.annotationsByAdducts?.map((adductGroup, adductIndex) => ({
             adduct: adductGroup.adduct,
+            detected: Boolean(adductGroup.detected),
             annotations: (adductGroup.annotations || []).map(
               (annotation, annotationIndex) =>
                 normalizeAnnotation(
@@ -353,6 +370,7 @@ const LcMsSearch = () => {
         return {
           mzValue: item.feature?.mzValue,
           retentionTime: item.feature?.retentionTime,
+          detectedAdduct: item.detectedAdduct || null,
           annotationsByAdducts,
         };
       });
@@ -368,10 +386,12 @@ const LcMsSearch = () => {
     }
   };
 
+  const activeFeature = results[activeFeatureIndex] || null;
   const activeFeatureAdductGroups = (
-    results[activeFeatureIndex]?.annotationsByAdducts || []
+    activeFeature?.annotationsByAdducts || []
   ).map((adductGroup) => ({
     adduct: adductGroup.adduct,
+    detected: Boolean(adductGroup.detected),
     compounds: adductGroup.annotations || [],
   }));
 
@@ -382,6 +402,7 @@ const LcMsSearch = () => {
       labelKey: "adduct",
       compoundsKey: "compounds",
       fallbackLabel: "Adduct",
+      detectedLabel: activeFeature?.detectedAdduct || null,
     }
   );
   const allFeaturesSummaryResults = buildFeatureSummaryResults(results, {
@@ -444,7 +465,7 @@ const LcMsSearch = () => {
             */}
 
               <TextBoxInput
-                label="Composite Spectra"
+                label="Composite Spectra (optional)"
                 name="compositeSpectrum"
                 value={formState.compositeSpectrum}
                 onChange={handleChange}
@@ -452,22 +473,12 @@ const LcMsSearch = () => {
                 validationMode="compositeSpectrum"
               />
 
-              {/*
-            <TextBoxInput
-              label="All Composite Spectra"
-              name="allCompSpectra"
-              value={formState.allCompSpectra}
-              onChange={handleChange}
-              className="all-spec-text-adv"
-            />
-            */}
-
               <ToleranceRadio
                 label="Tolerance"
                 toleranceValue={formState.tolerance}
                 mzToleranceMode={formState.mzToleranceMode}
                 onChange={handleChange}
-                unitOptions={["PPM", "DA"]}
+                unitOptions={["PPM", "MDA"]}
                 inputName="tolerance"
                 modeName="mzToleranceMode"
                 className="tolerance-adv"
@@ -475,9 +486,9 @@ const LcMsSearch = () => {
 
               <GroupRadio
                 label="Chemical Alphabet"
-                name="chemicalAlphabet"
-                value={formState.chemicalAlphabet}
-                options={["All", "CHNOPS", "CHNOPS + Cl"]}
+                name="formulaType"
+                value={formState.formulaType}
+                options={CHEMICAL_ALPHABET_OPTIONS}
                 onChange={handleChange}
                 className="chem-alph-adv"
               >
@@ -493,17 +504,19 @@ const LcMsSearch = () => {
               </GroupRadio>
 
               <GroupRadio
+                label="Chromatography Mode"
+                name="chromatographyMode"
+                value={formState.chromatographyMode}
+                options={CHROMATOGRAPHY_MODE_OPTIONS}
+                onChange={handleChange}
+                className="modifiers-adv"
+              />
+
+              <GroupRadio
                 label="Modifiers"
                 name="modifiersType"
                 value={formState.modifiersType}
-                options={[
-                  "none",
-                  "NH3",
-                  "HCOO",
-                  "CH3COO",
-                  "HCOONH3",
-                  "CH3COONH3",
-                ]}
+                options={MODIFIER_OPTIONS}
                 onChange={handleChange}
                 className="modifiers-adv"
               />
@@ -519,7 +532,7 @@ const LcMsSearch = () => {
                 label="Metabolites"
                 name="metaboliteType"
                 value={formState.metaboliteType}
-                options={["All", "ONLYLIPIDS"]}
+                options={["ALL", "ONLYLIPIDS"]}
                 onChange={handleChange}
                 className="metabolites-adv"
               />
@@ -583,9 +596,16 @@ const LcMsSearch = () => {
                         }`}
                         onClick={() => setActiveFeatureIndex(featureIndex)}
                       >
-                        Feature {featureIndex + 1} | m/z{" "}
-                        {formatFeatureNumber(featureObj.mzValue, 4)} | RT{" "}
-                        {formatFeatureNumber(featureObj.retentionTime, 2)}
+                        <span>
+                          Feature {featureIndex + 1} | m/z{" "}
+                          {formatFeatureNumber(featureObj.mzValue, 4)} | RT{" "}
+                          {formatFeatureNumber(featureObj.retentionTime, 2)}
+                        </span>
+                        {featureObj.detectedAdduct && (
+                          <span className="feature-tab-detected">
+                            Detected: {featureObj.detectedAdduct}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -595,6 +615,7 @@ const LcMsSearch = () => {
                       results={activeFeatureView.summaryResults}
                       matchedAdductCount={activeFeatureView.matchedGroupCount}
                       totalAdductCount={formState.adductsString.length}
+                      detectedLabel={activeFeatureView.detectedAdduct}
                       filename={`lcms_feature_${activeFeatureIndex + 1}_export.csv`}
                     />
 
@@ -609,6 +630,7 @@ const LcMsSearch = () => {
                         key={`${activeFeatureIndex}-${group.adduct}`}
                         adduct={group.adduct}
                         compounds={group.compounds}
+                        detected={group.detected}
                         tableProps={{
                           forceColumns: [
                             "rtScore",

@@ -6,19 +6,30 @@ import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import SpectrumGraph from "../../components/search/SpectrumGraph.jsx";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
+import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx";
 import MirroredSpectrum from "../../components/search/MirroredSpectrum.jsx";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup.jsx";
 import ResultsSummary from "../../components/search/ResultsSummary.jsx";
 import { formatApiError } from "../../utils/apiError";
-import {
-  buildGroupedResultsView,
-} from "../../utils/resultsSummary";
+import { buildGroupedResultsView } from "../../utils/resultsSummary";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  DEFAULT_DATABASES,
+  toggleDatabaseSelection,
+} from "../../utils/databaseSelection";
+import {
+  CID_ENERGY_OPTIONS,
+  DEFAULT_CID_ENERGY,
+  DEFAULT_SCORE_TYPE,
+  SCORE_TYPE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   parseFlexibleNumber,
+  parseOptionalFlexibleNumber,
   parsePeakList,
   serializePeakListForInput,
 } from "../../utils/numberParsing";
@@ -53,7 +64,7 @@ const normalizePeaks = (peaks) => {
 
 const MsMsSearch = () => {
   const createInitialFormState = () => ({
-    CIDEnergy: "",
+    CIDEnergy: DEFAULT_CID_ENERGY,
     precursorIonMz: "",
     tolerancePrecursorIon: "",
     toleranceModePrecursorIon: "PPM",
@@ -61,13 +72,18 @@ const MsMsSearch = () => {
     toleranceModeFragments: "PPM",
     ionizationMode: "POSITIVE",
     adducts: [],
-    chemicalAlphabet: "CHNOPS",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
+    databases: DEFAULT_DATABASES,
+    metaboliteType: "ALL",
     fragmentsMZsIntensities: {
       precursorMz: "",
       peaks: "",
     },
-    scoreType: "",
+    scoreType: DEFAULT_SCORE_TYPE,
+    scoreThreshold: "0.5",
+    minMatchedPeaks: "3",
+    removePrecursorPeak: false,
     spectrumSource: "ALL",
   });
 
@@ -87,8 +103,10 @@ const MsMsSearch = () => {
       toleranceModeFragments: "PPM",
       ionizationMode: "POSITIVE",
       adducts: ["[M+H]+"],
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
+      databases: DEFAULT_DATABASES,
+      metaboliteType: "ALL",
       fragmentsMZsIntensities: {
         precursorMz: 132.101905,
         peaks: [
@@ -104,6 +122,9 @@ const MsMsSearch = () => {
         ],
       },
       scoreType: "COSINE",
+      scoreThreshold: "0.5",
+      minMatchedPeaks: "3",
+      removePrecursorPeak: false,
       spectrumSource: "experimental",
     };
 
@@ -120,13 +141,18 @@ const MsMsSearch = () => {
       toleranceModeFragments: demo.toleranceModeFragments,
       ionizationMode: demo.ionizationMode,
       adducts: demo.adducts,
-      chemicalAlphabet: demo.chemicalAlphabet,
+      formulaType: demo.formulaType,
       deuterium: demo.deuterium,
+      databases: demo.databases,
+      metaboliteType: demo.metaboliteType,
       fragmentsMZsIntensities: {
         precursorMz: demo.fragmentsMZsIntensities.precursorMz,
         peaks: peaksString,
       },
       scoreType: demo.scoreType,
+      scoreThreshold: demo.scoreThreshold,
+      minMatchedPeaks: demo.minMatchedPeaks,
+      removePrecursorPeak: demo.removePrecursorPeak,
       spectrumSource: demo.spectrumSource,
     });
   };
@@ -155,7 +181,14 @@ const MsMsSearch = () => {
     }
 
     if (type === "checkbox") {
-      setFormState((prev) => ({ ...prev, [name]: checked }));
+      if (name === "databases") {
+        setFormState((prev) => ({
+          ...prev,
+          databases: toggleDatabaseSelection(prev.databases, value, checked),
+        }));
+      } else {
+        setFormState((prev) => ({ ...prev, [name]: checked }));
+      }
       return;
     }
 
@@ -168,17 +201,41 @@ const MsMsSearch = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
 
     const { peaks: peaksArray, invalids } = parsePeakList(
       formState.fragmentsMZsIntensities.peaks
     );
 
     if (invalids.length) {
-      alert("MS/MS peak list must use m/z:intensity peaks separated by new lines or semicolons.");
-      setLoading(false);
+      alert(
+        "MS/MS peak list must use m/z:intensity peaks separated by new lines or semicolons."
+      );
       return;
     }
+
+    const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
+    if (
+      formState.scoreThreshold !== "" &&
+      (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
+    ) {
+      alert("Score threshold must be a number between 0 and 1.");
+      return;
+    }
+
+    const minMatchedPeaks = parseOptionalFlexibleNumber(
+      formState.minMatchedPeaks
+    );
+    if (
+      formState.minMatchedPeaks !== "" &&
+      (minMatchedPeaks === null ||
+        !Number.isInteger(minMatchedPeaks) ||
+        minMatchedPeaks < 1)
+    ) {
+      alert("Minimum matched peaks must be an integer greater than or equal to 1.");
+      return;
+    }
+
+    setLoading(true);
 
     const formattedData = {
       CIDEnergy: formState.CIDEnergy,
@@ -189,16 +246,21 @@ const MsMsSearch = () => {
       toleranceModeFragments: formState.toleranceModeFragments,
       ionizationMode: formState.ionizationMode,
       adducts: formState.adducts,
-      chemicalAlphabet: toDeuteriumAwareAlphabet(
-        formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
       deuterium: formState.deuterium,
+      ...(formState.databases.length ? { databases: formState.databases } : {}),
+      metaboliteType: formState.metaboliteType,
       fragmentsMZsIntensities: {
         precursorMz: parseFlexibleNumber(formState.precursorIonMz),
         peaks: peaksArray,
       },
       scoreType: formState.scoreType,
+      ...(scoreThreshold !== null ? { scoreThreshold } : {}),
+      ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
+      removePrecursorPeak: formState.removePrecursorPeak,
       spectrumSource: formState.spectrumSource,
     };
 
@@ -215,7 +277,7 @@ const MsMsSearch = () => {
       console.log(rawResults);
 
       const groupedByAdduct = Object.values(
-        rawResults.msmsList.reduce((acc, hit) => {
+        (rawResults.msmsList || []).reduce((acc, hit) => {
           const adduct = hit.adduct || "Unknown";
 
           if (!acc[adduct]) {
@@ -227,7 +289,11 @@ const MsMsSearch = () => {
 
           acc[adduct].compounds.push({
             ...hit.compound,
+            scores: hit.scores,
             msmsCosineScore: hit.msmsCosineScore,
+            matchedPeaks: hit.matchedPeaks,
+            queryPeakCount: hit.queryPeakCount,
+            libraryPeakCount: hit.libraryPeakCount,
             deltaPpmPrecursorIon: hit.deltaPpmPrecursorIon,
             collisionEnergy: hit.collisionEnergy,
             spectrumSource: hit.spectrumSource,
@@ -340,14 +406,14 @@ const MsMsSearch = () => {
         style={{ cursor: loading ? "wait" : "default" }}
       >
         <form onSubmit={handleSubmit}>
-          <div className="grid-container-msms">
+          <div className="grid-container-search-flow">
             <TextInput
-              label="Precursor Ion Mass"
+              label="Precursor Ion Experimental m/z"
               name="precursorIonMz"
               value={formState.precursorIonMz}
               onChange={handleChange}
               placeholder="Enter m/z value"
-              className="input-msms"
+              type="number"
             />
 
             <TextBoxInput
@@ -355,7 +421,6 @@ const MsMsSearch = () => {
               name="fragmentsMZsIntensities.peaks"
               value={formState.fragmentsMZsIntensities.peaks}
               onChange={handleNestedChange}
-              className="box-input-msms"
               validationMode="spectrum"
             />
 
@@ -364,10 +429,9 @@ const MsMsSearch = () => {
               toleranceValue={formState.tolerancePrecursorIon}
               mzToleranceMode={formState.toleranceModePrecursorIon}
               onChange={handleChange}
-              unitOptions={["PPM", "Da"]}
+              unitOptions={["PPM", "MDA"]}
               inputName="tolerancePrecursorIon"
               modeName="toleranceModePrecursorIon"
-              className="ion-tolerance-msms"
             />
 
             <ToleranceRadio
@@ -378,33 +442,69 @@ const MsMsSearch = () => {
               mzToleranceMode={formState.toleranceModeFragments}
               unitOptions={["PPM", "MDA"]}
               onChange={handleChange}
-              className="mz-tolerance-msms"
             />
 
             <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={["POSITIVE", "NEGATIVE"]}
+              label="Score Type"
+              name="scoreType"
+              value={formState.scoreType}
+              options={SCORE_TYPE_OPTIONS}
               onChange={handleChange}
-              className="ionization-div-msms"
             />
 
-            <AdductsCheckboxes
-              selectedAdducts={formState.adducts}
-              onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionizationMode}
-              name="adducts"
-              className="adducts-container-msms"
+            <GroupRadio
+              label="Ionization Voltage"
+              name="CIDEnergy"
+              value={formState.CIDEnergy}
+              options={CID_ENERGY_OPTIONS}
+              onChange={handleChange}
             />
+
+            <GroupRadio
+              label="Spectrum Source"
+              name="spectrumSource"
+              value={formState.spectrumSource}
+              options={SPECTRUM_SOURCE_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <TextInput
+              label="Score Threshold (0–1)"
+              name="scoreThreshold"
+              value={formState.scoreThreshold}
+              onChange={handleChange}
+              placeholder="0.5"
+              type="number"
+            />
+
+            <TextInput
+              label="Min Matched Peaks"
+              name="minMatchedPeaks"
+              value={formState.minMatchedPeaks}
+              onChange={handleChange}
+              placeholder="3"
+              type="number"
+            />
+
+            <div className="form-checkbox-field">
+              <label className="inner-column-label">Precursor Filtering</label>
+              <label className="form-checkbox-label">
+                <input
+                  type="checkbox"
+                  name="removePrecursorPeak"
+                  checked={formState.removePrecursorPeak}
+                  onChange={handleChange}
+                />
+                Remove Precursor Peak
+              </label>
+            </div>
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemicalAlphabet"
-              value={formState.chemicalAlphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chem-alph-msms"
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -418,21 +518,31 @@ const MsMsSearch = () => {
             </GroupRadio>
 
             <GroupRadio
-              label="Ionization Voltage"
-              name="CIDEnergy"
-              value={formState.CIDEnergy}
-              options={["LOW", "MED", "HIGH", "ALL"]}
+              label="Metabolites"
+              name="metaboliteType"
+              value={formState.metaboliteType}
+              options={["ALL", "ONLYLIPIDS"]}
               onChange={handleChange}
-              className="ionization-volt-div-msms"
+            />
+
+            <DatabasesCheckboxes
+              selectedDatabases={formState.databases}
+              onChange={handleChange}
             />
 
             <GroupRadio
-              label="Spectrum Source"
-              name="spectrumSource"
-              value={formState.spectrumSource}
-              options={SPECTRUM_SOURCE_OPTIONS}
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={["POSITIVE", "NEGATIVE"]}
               onChange={handleChange}
-              className="spectrum-source-msms"
+            />
+
+            <AdductsCheckboxes
+              selectedAdducts={formState.adducts}
+              onSelectionChange={handleAdductsChange}
+              ionizationMode={formState.ionizationMode}
+              name="adducts"
             />
           </div>
 

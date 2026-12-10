@@ -11,28 +11,17 @@ import { formatApiError } from "../../utils/apiError";
 import { defaultCeMsBuffers, getCeMsBuffers } from "../../utils/cemsBuffers";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
+  CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
+  toDeuteriumAwareAlphabet,
+} from "../../utils/chemicalAlphabet";
+import {
   buildGroupedResultsView,
   buildFeatureSummaryResults,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
 import { parseFlexibleNumber, parseRequiredNumberList } from "../../utils/numberParsing";
-
-const toDeuteriumAwareAlphabet = (chemicalAlphabet, deuteriumEnabled) => {
-  if (!deuteriumEnabled || chemicalAlphabet === "ALL") {
-    return chemicalAlphabet;
-  }
-
-  if (chemicalAlphabet === "CHNOPS") {
-    return "CHNOPSD";
-  }
-
-  if (chemicalAlphabet === "CHNOPSCL") {
-    return "CHNOPSCLD";
-  }
-
-  return chemicalAlphabet;
-};
 
 const toApiPolarity = (polarity) => {
   if (polarity === "Inverse") {
@@ -58,7 +47,7 @@ const CeMsEffMobSearch = () => {
     buffer_code: "",
     temperature: "",
     polarity: "",
-    chemical_alphabet: "",
+    chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
     ionization_mode: "Positive",
     adducts: [],
@@ -73,7 +62,7 @@ const CeMsEffMobSearch = () => {
       ),
       effective_mobilities: ["1174", "1060", "646", "931", "3192"].join("\n"),
       mz_tolerance: "10",
-      mz_tolerance_mode: "mDa",
+      mz_tolerance_mode: "MDA",
       eff_mob_tolerance: "10",
       eff_mob_tolerance_mode: "percentage",
       buffer_code: "FORMIC_ACID_1M",
@@ -231,7 +220,7 @@ const CeMsEffMobSearch = () => {
         <form onSubmit={handleSubmit}>
           <div className="grid-container-ce-ms-search">
             <TextBoxInput
-              label="m/z Values"
+              label="Experimental m/z Values"
               name="mz_values"
               value={formState.mz_values}
               onChange={handleChange}
@@ -242,7 +231,7 @@ const CeMsEffMobSearch = () => {
               toleranceValue={formState.mz_tolerance}
               mzToleranceMode={formState.mz_tolerance_mode}
               onChange={handleChange}
-              unitOptions={["mDa", "PPM"]}
+              unitOptions={["PPM", "MDA"]}
               inputName="mz_tolerance"
               modeName="mz_tolerance_mode"
               className="mz-tolerance-radio-cems"
@@ -259,7 +248,7 @@ const CeMsEffMobSearch = () => {
               label="Chemical Alphabet"
               name="chemical_alphabet"
               value={formState.chemical_alphabet}
-              options={["ALL", "CHNOPS", "CHNOPSCL"]}
+              options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="formula-type-radio-cems"
             >

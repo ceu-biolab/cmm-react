@@ -6,7 +6,11 @@ import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup";
 import ResultsSummary from "../../components/search/ResultsSummary";
 import { formatApiError } from "../../utils/apiError";
-import { CHEMICAL_ALPHABET_OPTIONS } from "../../utils/chemicalAlphabet";
+import {
+  CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
+  toDeuteriumAwareAlphabet,
+} from "../../utils/chemicalAlphabet";
 import {
   DEFAULT_DATABASES,
   toggleDatabaseSelection,
@@ -16,9 +20,11 @@ import { singleGroupResultMap } from "../../utils/resultsSummary";
 const BrowseSearch = () => {
   const createInitialFormState = () => ({
     name: "",
+    exactName: false,
     formula: "",
     metaboliteType: "ALL",
-    chemicalAlphabet: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
+    deuterium: false,
     databases: DEFAULT_DATABASES,
   });
 
@@ -30,18 +36,18 @@ const BrowseSearch = () => {
   const [errors, setErrors] = useState({});
 
   const loadDemoData = () => {
-    console.log("Loading demo data...");
     setFormState({
       name: "Choline",
+      exactName: false,
       formula: "C5H14NO",
       metaboliteType: "ALL",
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
+      deuterium: false,
       databases: DEFAULT_DATABASES,
     });
   };
 
   const clearInput = () => {
-    console.log("Clearing input...");
     setFormState(createInitialFormState());
   };
 
@@ -53,12 +59,16 @@ const BrowseSearch = () => {
     const { name, value, type, checked } = e.target;
 
     if (type === "checkbox") {
-      setFormState((prev) => ({
-        ...prev,
-        databases: toggleDatabaseSelection(prev.databases, value, checked),
-      }));
+      if (name === "databases") {
+        setFormState((prev) => ({
+          ...prev,
+          databases: toggleDatabaseSelection(prev.databases, value, checked),
+        }));
+      } else {
+        setFormState((prev) => ({ ...prev, [name]: checked }));
+      }
     } else {
-      setFormState((prev) => ({ ...prev, [name]: value || null }));
+      setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
     }
   };
 
@@ -82,9 +92,13 @@ const BrowseSearch = () => {
 
     const formattedData = {
       compoundName: trimmedName || null,
+      exactName: formState.exactName,
       formula: trimmedFormula || null,
       metaboliteType: formState.metaboliteType,
-      chemicalAlphabet: formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
+        formState.deuterium
+      ),
       databases: formState.databases,
     };
 
@@ -132,33 +146,44 @@ const BrowseSearch = () => {
       >
         <form onSubmit={handleSubmit}>
           <div className="grid-container-browse">
-            <TextInput
-              label="Name (optional)"
-              name="name"
-              value={formState.name}
-              onChange={handleChange}
-              placeholder="Compound name"
-              className="compound-name-div"
-            />
-            {errors.name && (
-              <div style={{ color: "red", fontSize: "0.9em" }}>
-                {errors.name}
-              </div>
-            )}
+            <div className="compound-name-div">
+              <TextInput
+                label="Name (optional)"
+                name="name"
+                value={formState.name}
+                onChange={handleChange}
+                placeholder="Compound name"
+              />
+              <label className="form-checkbox-label" style={{ marginTop: "0.5rem" }}>
+                <input
+                  type="checkbox"
+                  name="exactName"
+                  checked={formState.exactName}
+                  onChange={handleChange}
+                />
+                Exact name match
+              </label>
+              {errors.name && (
+                <div style={{ color: "red", fontSize: "0.9em" }}>
+                  {errors.name}
+                </div>
+              )}
+            </div>
 
-            <TextInput
-              label="Formula (optional)"
-              name="formula"
-              value={formState.formula}
-              onChange={handleChange}
-              placeholder="Compound formula"
-              className="compound-formula-div"
-            />
-            {errors.formula && (
-              <div style={{ color: "red", fontSize: "0.9em" }}>
-                {errors.formula}
-              </div>
-            )}
+            <div className="compound-formula-div">
+              <TextInput
+                label="Formula (optional)"
+                name="formula"
+                value={formState.formula}
+                onChange={handleChange}
+                placeholder="Compound formula"
+              />
+              {errors.formula && (
+                <div style={{ color: "red", fontSize: "0.9em" }}>
+                  {errors.formula}
+                </div>
+              )}
+            </div>
 
             <GroupRadio
               label="Metabolites"
@@ -171,12 +196,22 @@ const BrowseSearch = () => {
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemicalAlphabet"
-              value={formState.chemicalAlphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chemical-alphabet-browse-div"
-            />
+            >
+              <label className="box group-radio-deuterium">
+                <input
+                  type="checkbox"
+                  name="deuterium"
+                  checked={formState.deuterium}
+                  onChange={handleChange}
+                />
+                Deuterium
+              </label>
+            </GroupRadio>
 
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}

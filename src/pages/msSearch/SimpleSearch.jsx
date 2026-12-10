@@ -20,6 +20,7 @@ import {
 } from "../../utils/databaseSelection";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
+  DEFAULT_CHEMICAL_ALPHABET,
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import { parseFlexibleNumber } from "../../utils/numberParsing";
@@ -33,7 +34,7 @@ const SimpleSearch = () => {
     adductsString: [],
     databases: DEFAULT_DATABASES,
     metaboliteType: "ALL",
-    chemicalAlphabet: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
   });
 
@@ -62,7 +63,7 @@ const SimpleSearch = () => {
       ],
       databases: DEFAULT_DATABASES,
       metaboliteType: "ALL",
-      chemicalAlphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
     });
   };
@@ -127,11 +128,10 @@ const SimpleSearch = () => {
       metaboliteType: formState.metaboliteType,
       adductsString: formState.adductsString,
       databases: formState.databases,
-      chemicalAlphabet: toDeuteriumAwareAlphabet(
-        formState.chemicalAlphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
-      deuterium: formState.deuterium,
     };
 
     console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
@@ -289,8 +289,8 @@ const SimpleSearch = () => {
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemicalAlphabet"
-              value={formState.chemicalAlphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chemical-alphabet-div"
