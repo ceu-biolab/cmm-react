@@ -7,7 +7,6 @@ If "BE Block" is specified in an item, it means that at the moment of writing th
 
 
 ## For Manual Human Review
-- Deploy swagger manual
 - Create and add Frontend Manual
 - (BE Block) For GCMS Search, design "GCMS Spectra Score" ponderating RI Error + Score, preferably using scientific literature if available.
 - (BE Block) Enable in all CE-MS a Fragment Search using tables compound_ce_product_ion -> ce_product_ion_mz. Use a checkbox to enable this fragment search. Search for spectrums at 100-125V?

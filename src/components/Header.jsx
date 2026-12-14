@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import logo from "../assets/images/cmm-logo.png";
 import compactLogo from "../assets/images/cmm-logo-reduced.png";
 import ceu from "../assets/images/logo-ceu-blanco.png";
+import { API_DOCS_URLS } from "../utils/searchOptions";
 
 const Header = () => {
   const navigate = useNavigate();
@@ -101,11 +102,11 @@ const Header = () => {
             <div className="dropdown-content">
               <ul>
                 <li>
-                  <Link to="/ce-ms-eff-mob-search">CE-MS EFF MOB Search</Link>
+                  <Link to="/ce-ms-eff-mob-search">CE-MS Effective Mobility</Link>
                 </li>
                 <li>
                   <Link to="/ce-ms-search-experimental-rmt">
-                    CE-MS Search experimental RMT
+                    CE-MS Experimental RMT
                   </Link>
                 </li>
                 <li>
@@ -124,9 +125,14 @@ const Header = () => {
             </div>
           </div>
 
-          <Link to="/manual" className="button">
-            Manual
-          </Link>
+          <a
+            href={API_DOCS_URLS.swaggerUi}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="button"
+          >
+            API Docs
+          </a>
         </nav>
 
         <a

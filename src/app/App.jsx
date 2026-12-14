@@ -19,7 +19,6 @@ import CeMsRmtSearch from "../pages/cemsSearch/CeMsRmtSearch";
 import CeMsRmt1Search from "../pages/cemsSearch/CeMsRmt1Search";
 import CeMsRmt2Search from "../pages/cemsSearch/CeMsRmt2Search";
 import CompoundPage from "../pages/CompoundPage";
-import Manual from "../pages/Manual";
 import GcMsSearch from "../pages/gcmsSearch/GcMsSearch";
 
 const App = () => {
@@ -52,7 +51,6 @@ const App = () => {
           <Route path="/ce-ms-rmt-1-marker" element={<CeMsRmt1Search />} />
           <Route path="/ce-ms-rmt-2-markers" element={<CeMsRmt2Search />} />
           <Route path="/compound/:id" element={<CompoundPage />} />
-          <Route path="/manual" element={<Manual />} />
         </Routes>
       </div>
       <Footer />

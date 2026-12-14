@@ -1,4 +1,5 @@
 import cembioLogo from "../assets/svgs/Logo-CEU-Positivo.svg";
+import { API_DOCS_URLS } from "../utils/searchOptions";
 
 const Footer = () => {
   return (
@@ -68,6 +69,39 @@ const Footer = () => {
             </li>
             <li>
               <a href="https://minedatabase.mcs.anl.gov/#/home">MINE</a>
+            </li>
+          </ul>
+        </div>
+
+        <div className="footer-column">
+          <h4 className="footer-heading">API</h4>
+          <ul>
+            <li>
+              <a
+                href={API_DOCS_URLS.swaggerUi}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                API Docs (Swagger UI)
+              </a>
+            </li>
+            <li>
+              <a
+                href={API_DOCS_URLS.openApiJson}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                OpenAPI Spec (JSON)
+              </a>
+            </li>
+            <li>
+              <a
+                href={API_DOCS_URLS.openApiYaml}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                OpenAPI Spec (YAML)
+              </a>
             </li>
           </ul>
         </div>
