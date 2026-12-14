@@ -1,4 +1,5 @@
 import { parseFlexibleNumber } from "../../utils/numberParsing";
+import { MZ_TOLERANCE_MODE_OPTIONS } from "../../utils/searchOptions";
 
 const DEFAULT_MAX_BY_MODE = {
   ppm: 100,
@@ -29,7 +30,7 @@ const ToleranceRadio = ({
   onChange,
   inputName = "tolerance",
   modeName = "mzToleranceMode",
-  unitOptions = ["PPM", "MDA"],
+  unitOptions = MZ_TOLERANCE_MODE_OPTIONS,
   maxByMode = {},
   className = "",
 }) => {

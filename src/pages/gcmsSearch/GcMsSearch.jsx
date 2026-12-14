@@ -17,6 +17,10 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  GCMS_MZ_TOLERANCE_MODE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   parseFlexibleNumber,
   parseOptionalFlexibleNumber,
   parsePeakList,
@@ -33,11 +37,6 @@ const COLUMN_TYPE_OPTIONS = [
   { value: "SEMISTANDARD_NON_POLAR", label: "Semi-Standard Non-Polar" },
   { value: "STANDARD_NON_POLAR", label: "Standard Non-Polar" },
   { value: "STANDARD_POLAR", label: "Standard Polar" },
-];
-
-const RI_TOLERANCE_MODE_OPTIONS = [
-  { value: "PERCENTAGE", label: "%" },
-  { value: "ABSOLUTE", label: "Absolute" },
 ];
 
 const GCMS_MAX_MZ_TOLERANCE = {
@@ -357,7 +356,7 @@ const GcMsSearch = () => {
               toleranceValue={formState.retentionIndexTolerance}
               mzToleranceMode={formState.riToleranceMode}
               onChange={handleChange}
-              unitOptions={RI_TOLERANCE_MODE_OPTIONS}
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
               inputName="retentionIndexTolerance"
               modeName="riToleranceMode"
             />
@@ -367,7 +366,7 @@ const GcMsSearch = () => {
               toleranceValue={formState.mzTolerance}
               mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
-              unitOptions={["MDA", "PPM"]}
+              unitOptions={GCMS_MZ_TOLERANCE_MODE_OPTIONS}
               inputName="mzTolerance"
               modeName="mzToleranceMode"
               maxByMode={GCMS_MAX_MZ_TOLERANCE}

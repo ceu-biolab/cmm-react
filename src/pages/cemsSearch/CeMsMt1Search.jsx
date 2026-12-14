@@ -24,6 +24,11 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  CEMS_IONIZATION_MODE_OPTIONS,
+  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  MZ_TOLERANCE_MODE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   buildGroupedResultsView,
   buildFeatureSummaryResults,
   countMatchedGroups,
@@ -331,7 +336,7 @@ const CeMsMt1Search = () => {
               toleranceValue={formState.tolerance}
               mzToleranceMode={formState.tolerance_mode}
               onChange={handleChange}
-              unitOptions={["PPM", "MDA"]}
+              unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="tolerance"
               modeName="tolerance_mode"
               className="tolerance-im-ms"
@@ -342,7 +347,7 @@ const CeMsMt1Search = () => {
               toleranceValue={formState.mt_tolerance}
               mzToleranceMode={formState.mt_tolerance_mode}
               onChange={handleChange}
-              unitOptions={["percentage", "absolute"]}
+              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
               inputName="mt_tolerance"
               modeName="mt_tolerance_mode"
               className="ccs-tolerance-im-ms"
@@ -389,7 +394,7 @@ const CeMsMt1Search = () => {
               label="Ionization Mode"
               name="ion_mode"
               value={formState.ion_mode}
-              options={["positive", "negative"]}
+              options={CEMS_IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ion-mode-group-im-ms"
             />

@@ -25,7 +25,11 @@ import {
   CID_ENERGY_OPTIONS,
   DEFAULT_CID_ENERGY,
   DEFAULT_SCORE_TYPE,
+  IONIZATION_MODE_OPTIONS,
+  METABOLITE_TYPE_OPTIONS,
+  MZ_TOLERANCE_MODE_OPTIONS,
   SCORE_TYPE_OPTIONS,
+  SPECTRUM_SOURCE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   parseFlexibleNumber,
@@ -33,12 +37,6 @@ import {
   parsePeakList,
   serializePeakListForInput,
 } from "../../utils/numberParsing";
-
-const SPECTRUM_SOURCE_OPTIONS = [
-  { value: "ALL", label: "ALL" },
-  { value: "experimental", label: "Experimental" },
-  { value: "predicted", label: "Predicted" },
-];
 
 const normalizePeaks = (peaks) => {
   if (!Array.isArray(peaks) || peaks.length === 0) {
@@ -429,7 +427,7 @@ const MsMsSearch = () => {
               toleranceValue={formState.tolerancePrecursorIon}
               mzToleranceMode={formState.toleranceModePrecursorIon}
               onChange={handleChange}
-              unitOptions={["PPM", "MDA"]}
+              unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="tolerancePrecursorIon"
               modeName="toleranceModePrecursorIon"
             />
@@ -440,7 +438,7 @@ const MsMsSearch = () => {
               modeName="toleranceModeFragments"
               toleranceValue={formState.toleranceFragments}
               mzToleranceMode={formState.toleranceModeFragments}
-              unitOptions={["PPM", "MDA"]}
+              unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               onChange={handleChange}
             />
 
@@ -521,7 +519,7 @@ const MsMsSearch = () => {
               label="Metabolites"
               name="metaboliteType"
               value={formState.metaboliteType}
-              options={["ALL", "ONLYLIPIDS"]}
+              options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
             />
 
@@ -534,7 +532,7 @@ const MsMsSearch = () => {
               label="Ionization Mode"
               name="ionizationMode"
               value={formState.ionizationMode}
-              options={["POSITIVE", "NEGATIVE"]}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
             />
 

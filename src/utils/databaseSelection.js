@@ -11,6 +11,19 @@ export const DATABASE_OPTIONS = [
   "PUBCHEM",
 ];
 
+export const DATABASE_LABELS = {
+  ALL: "All",
+  HMDB: "HMDB",
+  LIPIDMAPS: "LIPID MAPS",
+  CHEBI: "ChEBI",
+  KEGG: "KEGG",
+  INHOUSE: "In-House",
+  ASPERGILLUS: "Aspergillus",
+  FAHFA: "FAHFA",
+  NPATLAS: "NP Atlas",
+  PUBCHEM: "PubChem",
+};
+
 export const DEFAULT_DATABASES = [
   "HMDB",
   "LIPIDMAPS",

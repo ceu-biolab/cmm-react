@@ -1,4 +1,7 @@
-import { DATABASE_OPTIONS } from "../../utils/databaseSelection";
+import {
+  DATABASE_LABELS,
+  DATABASE_OPTIONS,
+} from "../../utils/databaseSelection";
 
 const DatabasesSelection = ({
   selectedDatabases,
@@ -25,7 +28,7 @@ const DatabasesSelection = ({
               checked={db === "ALL" ? allSelected : selectedDatabases.includes(db)}
               onChange={onChange}
             />
-            {db}
+            {DATABASE_LABELS[db] || db}
           </label>
         ))}
       </div>

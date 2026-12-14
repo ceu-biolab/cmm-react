@@ -54,10 +54,10 @@ describe("DatabasesCheckboxes", () => {
 
     const checkboxHMDB = screen.getByRole("checkbox", { name: "HMDB" });
     const checkboxLipidMaps = screen.getByRole("checkbox", {
-      name: "LIPIDMAPS",
+      name: "LIPID MAPS",
     });
     const checkboxAspergillus = screen.getByRole("checkbox", {
-      name: "ASPERGILLUS",
+      name: "Aspergillus",
     });
 
     await userEvent.click(checkboxHMDB);

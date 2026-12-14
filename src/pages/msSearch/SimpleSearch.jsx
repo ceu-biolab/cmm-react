@@ -23,6 +23,10 @@ import {
   DEFAULT_CHEMICAL_ALPHABET,
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
+import {
+  IONIZATION_MODE_OPTIONS,
+  METABOLITE_TYPE_OPTIONS,
+} from "../../utils/searchOptions";
 import { parseFlexibleNumber } from "../../utils/numberParsing";
 
 const SimpleSearch = () => {
@@ -254,7 +258,7 @@ const SimpleSearch = () => {
               label="Metabolites"
               name="metaboliteType"
               value={formState.metaboliteType}
-              options={["ALL", "ONLYLIPIDS"]}
+              options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
               className="metabolites-div"
             />
@@ -263,7 +267,7 @@ const SimpleSearch = () => {
               label="Ionization Mode"
               name="ionizationMode"
               value={formState.ionizationMode}
-              options={["POSITIVE", "NEGATIVE"]}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ionization-div"
             />

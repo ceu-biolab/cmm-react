@@ -9,7 +9,11 @@ import { buildGroupedResultsView } from "../../utils/resultsSummary";
 describe("chemicalAlphabet utilities", () => {
   it("maps ALL, CHNOPS, and CHNOPSCL to deuterium-aware enum values", () => {
     expect(DEFAULT_CHEMICAL_ALPHABET).toBe("ALL");
-    expect(CHEMICAL_ALPHABET_OPTIONS).toEqual(["ALL", "CHNOPS", "CHNOPSCL"]);
+    expect(CHEMICAL_ALPHABET_OPTIONS).toEqual([
+      { value: "ALL", label: "All" },
+      { value: "CHNOPS", label: "CHNOPS" },
+      { value: "CHNOPSCL", label: "CHNOPSCl" },
+    ]);
     expect(toDeuteriumAwareAlphabet("ALL", false)).toBe("ALL");
     expect(toDeuteriumAwareAlphabet("ALL", true)).toBe("ALLD");
     expect(toDeuteriumAwareAlphabet("CHNOPS", true)).toBe("CHNOPSD");

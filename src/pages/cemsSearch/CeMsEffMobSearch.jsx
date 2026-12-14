@@ -16,6 +16,11 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  CEMS_EFFMOB_IONIZATION_MODE_OPTIONS,
+  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  MZ_TOLERANCE_MODE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   buildGroupedResultsView,
   buildFeatureSummaryResults,
   countMatchedGroups,
@@ -231,7 +236,7 @@ const CeMsEffMobSearch = () => {
               toleranceValue={formState.mz_tolerance}
               mzToleranceMode={formState.mz_tolerance_mode}
               onChange={handleChange}
-              unitOptions={["PPM", "MDA"]}
+              unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="mz_tolerance"
               modeName="mz_tolerance_mode"
               className="mz-tolerance-radio-cems"
@@ -284,7 +289,7 @@ const CeMsEffMobSearch = () => {
               label="Ionization Mode"
               name="ionization_mode"
               value={formState.ionization_mode}
-              options={["Positive", "Negative"]}
+              options={CEMS_EFFMOB_IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ionization-mode-cems"
             />
@@ -312,7 +317,7 @@ const CeMsEffMobSearch = () => {
               toleranceValue={formState.eff_mob_tolerance}
               mzToleranceMode={formState.eff_mob_tolerance_mode}
               onChange={handleChange}
-              unitOptions={["percentage", "absolute"]}
+              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
               inputName="eff_mob_tolerance"
               modeName="eff_mob_tolerance_mode"
               className="tolerance-radio-cems"

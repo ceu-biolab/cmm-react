@@ -28,7 +28,10 @@ import {
   CHROMATOGRAPHY_MODE_OPTIONS,
   DEFAULT_CHROMATOGRAPHY_MODE,
   DEFAULT_MODIFIER_TYPE,
+  IONIZATION_MODE_OPTIONS,
+  METABOLITE_TYPE_OPTIONS,
   MODIFIER_OPTIONS,
+  MZ_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   parseCompositeSpectra,
@@ -478,7 +481,7 @@ const LcMsSearch = () => {
                 toleranceValue={formState.tolerance}
                 mzToleranceMode={formState.mzToleranceMode}
                 onChange={handleChange}
-                unitOptions={["PPM", "MDA"]}
+                unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
                 inputName="tolerance"
                 modeName="mzToleranceMode"
                 className="tolerance-adv"
@@ -532,7 +535,7 @@ const LcMsSearch = () => {
                 label="Metabolites"
                 name="metaboliteType"
                 value={formState.metaboliteType}
-                options={["ALL", "ONLYLIPIDS"]}
+                options={METABOLITE_TYPE_OPTIONS}
                 onChange={handleChange}
                 className="metabolites-adv"
               />
@@ -541,7 +544,7 @@ const LcMsSearch = () => {
                 label="Ionization Mode"
                 name="ionizationMode"
                 value={formState.ionizationMode}
-                options={["POSITIVE", "NEGATIVE"]}
+                options={IONIZATION_MODE_OPTIONS}
                 onChange={handleChange}
                 className="ionization-adv"
               />

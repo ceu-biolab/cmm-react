@@ -19,6 +19,11 @@ import {
   toggleDatabaseSelection,
 } from "../../utils/databaseSelection";
 import {
+  IONIZATION_MODE_OPTIONS,
+  METABOLITE_TYPE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
+} from "../../utils/searchOptions";
+import {
   buildGroupedResultsView,
   buildFeatureSummaryResults,
   countMatchedGroups,
@@ -276,7 +281,7 @@ const ImMsSearch = () => {
               toleranceValue={formState.ccsTolerance}
               mzToleranceMode={formState.ccsToleranceMode}
               onChange={handleChange}
-              unitOptions={["PERCENTAGE", "ABSOLUTE"]}
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
               inputName="ccsTolerance"
               modeName="ccsToleranceMode"
             />
@@ -311,7 +316,7 @@ const ImMsSearch = () => {
               label="Metabolites"
               name="metaboliteType"
               value={formState.metaboliteType}
-              options={["ALL", "ONLYLIPIDS"]}
+              options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
             />
 
@@ -324,7 +329,7 @@ const ImMsSearch = () => {
               label="Ionization Mode"
               name="ionizationMode"
               value={formState.ionizationMode}
-              options={["POSITIVE", "NEGATIVE"]}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
             />
 

@@ -15,6 +15,7 @@ import {
   DEFAULT_DATABASES,
   toggleDatabaseSelection,
 } from "../../utils/databaseSelection";
+import { METABOLITE_TYPE_OPTIONS } from "../../utils/searchOptions";
 import { singleGroupResultMap } from "../../utils/resultsSummary";
 
 const BrowseSearch = () => {
@@ -189,7 +190,7 @@ const BrowseSearch = () => {
               label="Metabolites"
               name="metaboliteType"
               value={formState.metaboliteType}
-              options={["ALL", "ONLYLIPIDS"]}
+              options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
               className="metabolites-browse-div"
             />
