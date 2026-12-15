@@ -7,22 +7,95 @@ import CompoundViewer2D from "./CompoundViewer2D";
 import { useLocation } from "react-router-dom";
 import { extractPathwayEntries } from "../../utils/resultNormalization";
 
-const isMeaningfulValue = (value) =>
-  value !== null &&
-  value !== undefined &&
-  value !== "" &&
-  value !== "0" &&
-  value !== "null" &&
-  value !== "undefined";
+const isMeaningfulValue = (value) => {
+  if (value === null || value === undefined) {
+    return false;
+  }
+  const normalized = String(value).trim();
+  if (!normalized || normalized === "0") {
+    return false;
+  }
+  const lower = normalized.toLowerCase();
+  return lower !== "null" && lower !== "undefined" && lower !== "n/a";
+};
+
+const toCleanText = (value) => {
+  if (!isMeaningfulValue(value)) {
+    return null;
+  }
+  return String(value).trim();
+};
+
+const toSafeHttpUrl = (value) => {
+  const cleaned = toCleanText(value);
+  if (!cleaned) {
+    return null;
+  }
+  return /^https?:\/\//i.test(cleaned) ? cleaned : null;
+};
+
+const normalizeEntityLinks = (raw) => {
+  const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const seen = new Set();
+  const normalized = [];
+
+  items.forEach((entry) => {
+    if (entry === null || entry === undefined) {
+      return;
+    }
+
+    let id = null;
+    let name = null;
+    let uri = null;
+
+    if (typeof entry === "string") {
+      const cleaned = toCleanText(entry);
+      if (!cleaned) {
+        return;
+      }
+      id = cleaned;
+      name = cleaned;
+    } else if (typeof entry === "object") {
+      id = toCleanText(entry.id);
+      name = toCleanText(entry.name);
+      uri = toSafeHttpUrl(entry.uri);
+      if (!id && !name && !uri) {
+        return;
+      }
+    } else {
+      return;
+    }
+
+    const dedupeKey = `${id || ""}|${name || ""}|${uri || ""}`;
+    if (seen.has(dedupeKey)) {
+      return;
+    }
+    seen.add(dedupeKey);
+    normalized.push({
+      id,
+      name: name || id || uri,
+      uri,
+    });
+  });
+
+  return normalized;
+};
+
+const KEGG_REACTION_ID_PATTERN = /^R\d{5}$/i;
+
+const getReactionUrl = (entry) => {
+  if (entry.uri) {
+    return entry.uri;
+  }
+  const candidate = entry.id || entry.name || "";
+  if (KEGG_REACTION_ID_PATTERN.test(candidate)) {
+    return `https://www.kegg.jp/entry/${candidate.toUpperCase()}`;
+  }
+  return null;
+};
 
 const displayValue = (value) =>
-  value === null ||
-  value === undefined ||
-  value === "" ||
-  value === "null" ||
-  value === "undefined"
-    ? "N/A"
-    : value;
+  !isMeaningfulValue(value) && value !== 0 && value !== "0" ? "N/A" : value;
 
 const CompoundInfoCard = ({ compound }) => {
   const { search } = useLocation();
@@ -34,7 +107,6 @@ const CompoundInfoCard = ({ compound }) => {
 
   const compoundName =
     compound?.compoundName ?? compound?.compound_name ?? getParam("compound_name");
-  console.log("Compound Name:", compoundName);
 
   const compoundFormula = compound?.formula ?? getParam("formula");
   const massValue = compound?.mass ?? queryParams.get("mass");
@@ -49,14 +121,30 @@ const CompoundInfoCard = ({ compound }) => {
   const inchiKey = compound?.inchiKey ?? getParam("inchiKey");
   const smiles = compound?.smiles ?? getParam("smiles");
 
-  const casID = compound?.casID ?? getParam("casID");
-  const keggID = compound?.keggID ?? getParam("keggID");
-  const chebiID = compound?.chebiID ?? getParam("chebiID");
-  const hmdbID = compound?.hmdbID ?? getParam("hmdbID");
-  const lmID = compound?.lmID ?? getParam("lmID");
-  const pcID = compound?.pcID ?? getParam("pcID");
-  const knapsackID = compound?.knapsackID ?? getParam("knapsackID");
-  const npatlasID = compound?.npatlasID ?? compound?.npatlasId ?? getParam("npatlasID");
+  const casID = toCleanText(
+    compound?.casID ?? compound?.casId ?? getParam("casID", null)
+  );
+  const keggID = toCleanText(
+    compound?.keggID ?? compound?.keggId ?? getParam("keggID", null)
+  );
+  const chebiID = toCleanText(
+    compound?.chebiID ?? compound?.chebiId ?? getParam("chebiID", null)
+  );
+  const hmdbID = toCleanText(
+    compound?.hmdbID ?? compound?.hmdbId ?? getParam("hmdbID", null)
+  );
+  const lmID = toCleanText(
+    compound?.lmID ?? compound?.lmId ?? getParam("lmID", null)
+  );
+  const pcID = toCleanText(
+    compound?.pcID ?? compound?.pcId ?? getParam("pcID", null)
+  );
+  const knapsackID = toCleanText(
+    compound?.knapsackID ?? compound?.knapsackId ?? getParam("knapsackID", null)
+  );
+  const npatlasID = toCleanText(
+    compound?.npatlasID ?? compound?.npatlasId ?? getParam("npatlasID", null)
+  );
 
   const mol2 = compound?.mol2 ?? queryParams.get("mol2");
   const sdf = compound?.sdf ?? queryParams.get("sdf");
@@ -74,25 +162,22 @@ const CompoundInfoCard = ({ compound }) => {
   const classifications = Array.isArray(compound?.lipidMapsClassifications)
     ? compound.lipidMapsClassifications
     : [];
-  const organismsRaw = compound?.organisms ?? compound?.organism;
-  const organisms = Array.isArray(organismsRaw)
-    ? organismsRaw
-    : organismsRaw
-    ? [organismsRaw]
-    : [];
-  const referencesRaw = compound?.references ?? compound?.reference;
-  const references = Array.isArray(referencesRaw)
-    ? referencesRaw
-    : referencesRaw
-    ? [referencesRaw]
-    : [];
+  const classyfireEntries = normalizeEntityLinks(
+    compound?.classyfireClassification
+  );
+  const ontologyEntries = normalizeEntityLinks(compound?.ontologyTerms);
+  const reactionEntries = normalizeEntityLinks(compound?.reactions);
+  const organisms = normalizeEntityLinks(
+    compound?.organisms ?? compound?.organism
+  );
+  const references = normalizeEntityLinks(
+    compound?.references ?? compound?.reference
+  );
   const databaseReferences = [
     {
       label: "CAS",
-      value: casID ?? compound?.casId,
-      url: `https://commonchemistry.cas.org/detail?cas_rn=${
-        casID ?? compound?.casId
-      }`,
+      value: casID,
+      url: `https://commonchemistry.cas.org/detail?cas_rn=${casID}`,
     },
     {
       label: "KEGG",
@@ -130,8 +215,6 @@ const CompoundInfoCard = ({ compound }) => {
       url: `https://www.npatlas.org/explore/compounds/${npatlasID}`,
     },
   ].filter((item) => isMeaningfulValue(item.value));
-
-  console.log("Smiles: " + smiles);
 
   return (
     <div className="page">
@@ -276,8 +359,93 @@ const CompoundInfoCard = ({ compound }) => {
               ) : (
                 <li>Classification: N/A</li>
               )}
+              {classyfireEntries.length > 0 && (
+                <li className="compound-context-group">
+                  <span className="compound-context-label">ClassyFire:</span>
+                  <div className="compound-tag-list">
+                    {classyfireEntries.map((entry, index) => (
+                      <span
+                        key={`classyfire-${entry.id || entry.name}-${index}`}
+                        className="compound-tag"
+                        title={
+                          entry.id && entry.id !== entry.name
+                            ? entry.id
+                            : undefined
+                        }
+                      >
+                        {entry.name}
+                      </span>
+                    ))}
+                  </div>
+                </li>
+              )}
+              {ontologyEntries.length > 0 && (
+                <li className="compound-context-group">
+                  <span className="compound-context-label">
+                    Ontology Terms:
+                  </span>
+                  <div className="compound-tag-list">
+                    {ontologyEntries.map((entry, index) => (
+                      <span
+                        key={`ontology-${entry.id || entry.name}-${index}`}
+                        className="compound-tag"
+                      >
+                        {entry.name}
+                      </span>
+                    ))}
+                  </div>
+                </li>
+              )}
+              {reactionEntries.length > 0 && (
+                <li className="compound-context-group">
+                  <span className="compound-context-label">
+                    KEGG Reactions:
+                  </span>
+                  <div className="compound-tag-list">
+                    {reactionEntries.map((entry, index) => {
+                      const reactionUrl = getReactionUrl(entry);
+                      const key = `reaction-${entry.id || entry.name}-${index}`;
+                      return reactionUrl ? (
+                        <a
+                          key={key}
+                          href={reactionUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="compound-tag compound-tag--link"
+                        >
+                          {entry.name}
+                        </a>
+                      ) : (
+                        <span key={key} className="compound-tag">
+                          {entry.name}
+                        </span>
+                      );
+                    })}
+                  </div>
+                </li>
+              )}
               {organisms.length > 0 ? (
-                <li>Organisms: {organisms.join(", ")}</li>
+                <li>
+                  Organisms:{" "}
+                  {organisms.map((entry, index) => (
+                    <React.Fragment
+                      key={`organism-${entry.id || entry.name}-${index}`}
+                    >
+                      {entry.uri ? (
+                        <a
+                          href={entry.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {entry.name}
+                        </a>
+                      ) : (
+                        entry.name
+                      )}
+                      {index < organisms.length - 1 ? ", " : ""}
+                    </React.Fragment>
+                  ))}
+                </li>
               ) : (
                 <li>Organisms: N/A</li>
               )}
@@ -307,7 +475,26 @@ const CompoundInfoCard = ({ compound }) => {
                 <li>Pathways: N/A</li>
               )}
               {references.length > 0 ? (
-                <li>References: {references.join(", ")}</li>
+                <li className="compound-context-group">
+                  <span className="compound-context-label">References:</span>
+                  <ul className="compound-reference-list">
+                    {references.map((entry, index) => (
+                      <li key={`ref-${entry.id || entry.name}-${index}`}>
+                        {entry.uri ? (
+                          <a
+                            href={entry.uri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            {entry.name}
+                          </a>
+                        ) : (
+                          entry.name
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
               ) : (
                 <li>References: N/A</li>
               )}
