@@ -6,9 +6,7 @@ const createBufferOption = (value, label = value) => ({
 });
 
 const FALLBACK_BUFFERS = [
-  createBufferOption("FORMIC_ACID_1M"),
-  createBufferOption("N2"),
-  createBufferOption("He"),
+  createBufferOption("FORMIC_ACID_1M", "1M Formic Acid"),
 ];
 
 let cachedBuffers = null;

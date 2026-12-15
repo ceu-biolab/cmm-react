@@ -64,7 +64,7 @@ afterEach(() => {
 describe("CE-MS camelCase request payloads", () => {
   it("submits camelCase payload for Effective Mobility search (/api/cems-search)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>
@@ -100,7 +100,7 @@ describe("CE-MS camelCase request payloads", () => {
 
   it("submits camelCase payload for RMT search (/api/cems-rmt-search)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>
@@ -137,7 +137,7 @@ describe("CE-MS camelCase request payloads", () => {
 
   it("submits camelCase payload for MT 1 Marker search (/api/cems-1-marker)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>
@@ -177,7 +177,7 @@ describe("CE-MS camelCase request payloads", () => {
 
   it("submits camelCase payload for MT 2 Markers search (/api/cems-2-marker)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>
@@ -217,7 +217,7 @@ describe("CE-MS camelCase request payloads", () => {
 
   it("submits camelCase payload for RMT 1 Marker search (/api/cems-rmt-1-marker)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>
@@ -258,7 +258,7 @@ describe("CE-MS camelCase request payloads", () => {
 
   it("submits camelCase payload for RMT 2 Markers search (/api/cems-rmt-2-marker)", async () => {
     const user = userEvent.setup();
-    axios.post.mockResolvedValueOnce({ data: { cemsFeatures: [] } });
+    axios.post.mockResolvedValueOnce({ data: { ceFeatures: [] } });
 
     render(
       <BrowserRouter>

@@ -2,7 +2,7 @@ import axios from "axios";
 
 const FALLBACK_CCS_ADDUCTS = {
   positive: ["[M+Na]+", "[M+H]+"],
-  negative: ["[M-H]-", "[M+Na-2H]-", "[M-H2O-H]-"],
+  negative: ["[M-H]-", "[M+Na-2H]-", "[M-H-H2O]-"],
 };
 
 let cachedCcsAdducts = null;
