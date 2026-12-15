@@ -102,16 +102,27 @@ describe("AdductsCheckboxes", () => {
 
     await waitFor(() =>
       expect(onSelectionChange).toHaveBeenCalledWith([
-        "[M+Na]+",
-        "[M+2H]2+",
         "[M+H]+",
-        "[M+K]+",
+        "[M+Na]+",
         "[M+NH4]+",
-        "[M+H-H2O]+",
+        "[M+K]+",
+        "[M]+",
+        "[M+2H]2+",
       ])
     );
 
     expect(screen.getByRole("checkbox", { name: /\[M\+Na\]\+/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "[M]+" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "[M+H]2+" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "[M]2+" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /\[M\+Li\]\+/ })).not.toBeChecked();
+  });
+
+  it("includes updated negative-mode fallback adducts such as [M-2H]-", async () => {
+    render(<StatefulAdductsCheckboxes ionizationMode="NEGATIVE" />);
+
+    expect(
+      await screen.findByRole("checkbox", { name: "[M-2H]-" })
+    ).toBeInTheDocument();
   });
 });

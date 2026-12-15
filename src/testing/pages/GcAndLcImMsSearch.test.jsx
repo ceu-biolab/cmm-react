@@ -30,7 +30,7 @@ describe("GcMsSearch", () => {
       data: {
         riexperimental: 1500,
         gcmsSpectrumExperimental: {
-          spectrum: [{ mzValue: 115.0376, intensity: 100 }],
+          peaks: [{ mz: 115.0376, intensity: 100 }],
         },
         gcmsAnnotations: [
           {
@@ -46,6 +46,7 @@ describe("GcMsSearch", () => {
               formula: "C10H18O2",
               mass: 170.1307,
               dbRI: 1575,
+              gcmsspectrum: [{ peaks: [{ mz: 115.0376, intensity: 95 }] }],
             },
           },
         ],
@@ -65,6 +66,11 @@ describe("GcMsSearch", () => {
       expect(axios.post).toHaveBeenCalledWith(
         "/api/gcms-search",
         expect.objectContaining({
+          gcmsSpectrumExperimental: {
+            peaks: expect.arrayContaining([
+              expect.objectContaining({ mz: 115.0376, intensity: 100 }),
+            ]),
+          },
           riToleranceMode: "PERCENTAGE",
           mzTolerance: 100,
           mzToleranceMode: "MDA",

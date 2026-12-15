@@ -46,8 +46,8 @@ const GCMS_MAX_MZ_TOLERANCE = {
 
 const toSpectrumPeaks = (spectrum = []) =>
   Array.isArray(spectrum)
-    ? spectrum.map(({ mzValue, mz, intensity }) => ({
-        mz: mzValue ?? mz,
+    ? spectrum.map(({ mz, mzValue, intensity }) => ({
+        mz: mz ?? mzValue,
         intensity,
       }))
     : [];
@@ -176,13 +176,13 @@ const GcMsSearch = () => {
 
     setLoading(true);
 
-    const spectrumPairs = peaks.map((peak) => ({
-      mzValue: peak.mz,
+    const spectrumPeaks = peaks.map((peak) => ({
+      mz: peak.mz,
       intensity: peak.intensity,
     }));
 
     const formattedData = {
-      gcmsSpectrumExperimental: { spectrum: spectrumPairs },
+      gcmsSpectrumExperimental: { peaks: spectrumPeaks },
       retentionIndex: parseFlexibleNumber(formState.retentionIndex),
       retentionIndexTolerance: parseFlexibleNumber(
         formState.retentionIndexTolerance
@@ -234,7 +234,8 @@ const GcMsSearch = () => {
   const gcmsCompounds = useMemo(() => {
     const resultSource = getGcmsResultSource(results);
     const experimentalPeaks = toSpectrumPeaks(
-      resultSource?.gcmsSpectrumExperimental?.spectrum
+      resultSource?.gcmsSpectrumExperimental?.peaks ??
+        resultSource?.gcmsSpectrumExperimental?.spectrum
     );
 
     return (resultSource?.gcmsAnnotations || [])
@@ -245,8 +246,9 @@ const GcMsSearch = () => {
           (left.gcmsCosineScore ?? -Infinity)
       )
       .map((annotation, annotationIndex) => {
+        const firstLibrarySpectrum = annotation?.gcmsCompound?.gcmsspectrum?.[0];
         const compoundPeaks = toSpectrumPeaks(
-          annotation?.gcmsCompound?.gcmsspectrum?.[0]?.spectrum
+          firstLibrarySpectrum?.peaks ?? firstLibrarySpectrum?.spectrum
         );
 
         return {
