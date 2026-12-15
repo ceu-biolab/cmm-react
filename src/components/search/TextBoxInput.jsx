@@ -14,9 +14,12 @@ const DEFAULT_PLACEHOLDERS = {
   mz_values: "e.g. 291.1299\n298.0980\n308.0940",
   retentionTimes: "e.g. 18.8425\n18.8425\n8.1449",
   rtValues: "e.g. 8.50\n6.20\n17.40",
+  migrationTimes: "e.g. 11.56\n13.65\n15.62",
   mt: "e.g. 11.56\n13.65\n15.62",
   ccsValues: "e.g. 202.881\n178.546\n190.314",
+  effectiveMobilities: "e.g. 1174\n1060\n646",
   effective_mobilities: "e.g. 1174\n1060\n646",
+  relativeMigrationTimes: "e.g. 0.85\n0.86\n1.07",
   rmt: "e.g. 0.85\n0.86\n1.07",
   spectrum: "e.g. 115.0376:100\n55.0177:40.3126\n59.0128:18.1033",
   "fragmentsMZsIntensities.peaks":

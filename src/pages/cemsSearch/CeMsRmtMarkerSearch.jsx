@@ -24,9 +24,9 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
-  CEMS_IONIZATION_MODE_OPTIONS,
-  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   buildFeatureSummaryResults,
@@ -54,52 +54,52 @@ const formatFeatureNumber = (value, digits = 4) => {
 };
 
 const createInitialFormState = (markerCount) => ({
-  masses: "",
-  rmt: "",
-  tolerance: "",
-  tolerance_mode: "PPM",
-  rmt_tolerance: "",
-  rmt_tolerance_mode: "percentage",
-  buffer: "",
+  mzValues: "",
+  relativeMigrationTimes: "",
+  mzTolerance: "",
+  mzToleranceMode: "PPM",
+  rmtTolerance: "",
+  rmtToleranceMode: "PERCENTAGE",
+  bufferCode: "",
   temperature: "",
   polarity: "",
-  rmt_reference: "",
+  rmtReference: "",
   marker: "",
-  marker_time: "",
+  markerTime: "",
   marker1: "",
-  marker1_time: "",
+  marker1Time: "",
   marker2: "",
-  marker2_time: "",
-  capillary_length: "",
-  capillary_voltage: "",
-  chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
+  marker2Time: "",
+  capillaryLength: "",
+  capillaryVoltage: "",
+  formulaType: DEFAULT_CHEMICAL_ALPHABET,
   deuterium: false,
-  ion_mode: "positive",
+  ionizationMode: "POSITIVE",
   adducts: [],
   markerCount,
 });
 
 const createDemoFormState = (markerCount) => ({
   ...createInitialFormState(markerCount),
-  masses: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join("\n"),
-  rmt: ["0.85", "0.86", "1.07", "0.93", "0.42"].join("\n"),
-  tolerance: "10",
-  tolerance_mode: "PPM",
-  rmt_tolerance: "10",
-  rmt_tolerance_mode: "percentage",
-  buffer: "FORMIC_ACID_1M",
+  mzValues: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join("\n"),
+  relativeMigrationTimes: ["0.85", "0.86", "1.07", "0.93", "0.42"].join("\n"),
+  mzTolerance: "10",
+  mzToleranceMode: "PPM",
+  rmtTolerance: "10",
+  rmtToleranceMode: "PERCENTAGE",
+  bufferCode: "FORMIC_ACID_1M",
   temperature: "20",
   polarity: "Direct",
-  rmt_reference: "L-Methionine sulfone",
+  rmtReference: "L-Methionine sulfone",
   marker: markerCount === 1 ? "L-Methionine sulfone" : "",
-  marker_time: markerCount === 1 ? "14.24" : "",
+  markerTime: markerCount === 1 ? "14.24" : "",
   marker1: markerCount === 2 ? "L-Methionine sulfone" : "",
-  marker1_time: markerCount === 2 ? "14.24" : "",
+  marker1Time: markerCount === 2 ? "14.24" : "",
   marker2: markerCount === 2 ? "Hippuric acid" : "",
-  marker2_time: markerCount === 2 ? "25.29" : "",
-  capillary_length: markerCount === 1 ? "1000" : "",
-  capillary_voltage: markerCount === 1 ? "30" : "",
-  chemical_alphabet: "CHNOPS",
+  marker2Time: markerCount === 2 ? "25.29" : "",
+  capillaryLength: markerCount === 1 ? "1000" : "",
+  capillaryVoltage: markerCount === 1 ? "30" : "",
+  formulaType: "CHNOPS",
   adducts: DEMO_ADDUCTS,
 });
 
@@ -190,25 +190,25 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const buildPayload = (masses, rmtValues) => {
+  const buildPayload = (mzValues, rmtValues) => {
     const payload = {
-      masses,
-      tolerance: parseFlexibleNumber(formState.tolerance),
-      tolerance_mode: formState.tolerance_mode,
-      rmt: rmtValues,
-      rmt_tolerance: parseFlexibleNumber(formState.rmt_tolerance),
-      rmt_tolerance_mode: formState.rmt_tolerance_mode,
-      buffer: formState.buffer,
+      mzValues,
+      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
+      mzToleranceMode: formState.mzToleranceMode,
+      relativeMigrationTimes: rmtValues,
+      rmtTolerance: parseFlexibleNumber(formState.rmtTolerance),
+      rmtToleranceMode: formState.rmtToleranceMode,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
-      rmt_reference: formState.rmt_reference,
-      chemical_alphabet: toDeuteriumAwareAlphabet(
-        formState.chemical_alphabet,
+      rmtReference: formState.rmtReference,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
-      ion_mode: formState.ion_mode,
+      ionizationMode: formState.ionizationMode,
       adducts: formState.adducts,
     };
 
@@ -216,14 +216,14 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
       return {
         ...payload,
         marker: formState.marker,
-        marker_time: formState.marker_time
-          ? parseFlexibleNumber(formState.marker_time)
+        markerTime: formState.markerTime
+          ? parseFlexibleNumber(formState.markerTime)
           : null,
-        capillary_length: formState.capillary_length
-          ? parseFlexibleNumber(formState.capillary_length)
+        capillaryLength: formState.capillaryLength
+          ? parseFlexibleNumber(formState.capillaryLength)
           : null,
-        capillary_voltage: formState.capillary_voltage
-          ? parseFlexibleNumber(formState.capillary_voltage)
+        capillaryVoltage: formState.capillaryVoltage
+          ? parseFlexibleNumber(formState.capillaryVoltage)
           : null,
       };
     }
@@ -231,12 +231,12 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     return {
       ...payload,
       marker1: formState.marker1,
-      marker1_time: formState.marker1_time
-        ? parseFlexibleNumber(formState.marker1_time)
+      marker1Time: formState.marker1Time
+        ? parseFlexibleNumber(formState.marker1Time)
         : null,
       marker2: formState.marker2,
-      marker2_time: formState.marker2_time
-        ? parseFlexibleNumber(formState.marker2_time)
+      marker2Time: formState.marker2Time
+        ? parseFlexibleNumber(formState.marker2Time)
         : null,
     };
   };
@@ -244,15 +244,15 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    const masses = parseRequiredNumberList(formState.masses);
-    const rmtValues = parseRequiredNumberList(formState.rmt);
+    const mzValues = parseRequiredNumberList(formState.mzValues);
+    const rmtValues = parseRequiredNumberList(formState.relativeMigrationTimes);
 
-    if (!masses.length || !rmtValues.length) {
+    if (!mzValues.length || !rmtValues.length) {
       alert("Experimental m/z values and RMT values are required.");
       return;
     }
 
-    if (masses.length !== rmtValues.length) {
+    if (mzValues.length !== rmtValues.length) {
       alert("Experimental m/z values and RMT values must have the same length.");
       return;
     }
@@ -262,7 +262,7 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     try {
       const response = await axios.post(
         `${import.meta.env.VITE_API_URL}${pageCopy.endpoint}`,
-        buildPayload(masses, rmtValues),
+        buildPayload(mzValues, rmtValues),
         { headers: { "Content-Type": "application/json" } }
       );
 
@@ -301,18 +301,18 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
   const compoundFilters = useMemo(
     () => ({
-      bufferCode: formState.buffer,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
-      ionizationMode: toCeMsMetadataIonizationMode(formState.ion_mode),
+      ionizationMode: toCeMsMetadataIonizationMode(formState.ionizationMode),
     }),
     [
-      formState.buffer,
+      formState.bufferCode,
       formState.temperature,
       formState.polarity,
-      formState.ion_mode,
+      formState.ionizationMode,
     ]
   );
 
@@ -343,10 +343,10 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
       let changed = false;
 
       if (
-        nextState.rmt_reference &&
-        !availableMarkerLookup.has(nextState.rmt_reference)
+        nextState.rmtReference &&
+        !availableMarkerLookup.has(nextState.rmtReference)
       ) {
-        nextState.rmt_reference = "";
+        nextState.rmtReference = "";
         changed = true;
       }
 
@@ -389,8 +389,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     ceMsOptions && allMarkerCompounds.length && !ceMsOptionsError ? (
       <CeMsCompoundSelector
         label="RMT Reference Compound"
-        name="rmt_reference"
-        value={formState.rmt_reference}
+        name="rmtReference"
+        value={formState.rmtReference}
         onChange={handleChange}
         options={allMarkerCompounds}
         availableOptions={availableMarkerCompounds}
@@ -399,8 +399,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     ) : (
       <TextInput
         label="RMT Reference Compound"
-        name="rmt_reference"
-        value={formState.rmt_reference}
+        name="rmtReference"
+        value={formState.rmtReference}
         onChange={handleChange}
         placeholder="e.g. L-Methionine sulfone"
       />
@@ -447,46 +447,46 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
           <div className="grid-container-ce-ms-markers">
             <TextBoxInput
               label="Experimental m/z Values"
-              name="masses"
-              value={formState.masses}
+              name="mzValues"
+              value={formState.mzValues}
               onChange={handleChange}
               className="masses-text-im-ms"
             />
 
             <TextBoxInput
               label="Relative Migration Times"
-              name="rmt"
-              value={formState.rmt}
+              name="relativeMigrationTimes"
+              value={formState.relativeMigrationTimes}
               onChange={handleChange}
               className="ccs-values-im-ms"
             />
 
             <ToleranceRadio
               label="Tolerance"
-              toleranceValue={formState.tolerance}
-              mzToleranceMode={formState.tolerance_mode}
+              toleranceValue={formState.mzTolerance}
+              mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
-              inputName="tolerance"
-              modeName="tolerance_mode"
+              inputName="mzTolerance"
+              modeName="mzToleranceMode"
               className="tolerance-im-ms"
             />
 
             <ToleranceRadio
               label="RMT Tolerance"
-              toleranceValue={formState.rmt_tolerance}
-              mzToleranceMode={formState.rmt_tolerance_mode}
+              toleranceValue={formState.rmtTolerance}
+              mzToleranceMode={formState.rmtToleranceMode}
               onChange={handleChange}
-              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
-              inputName="rmt_tolerance"
-              modeName="rmt_tolerance_mode"
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              inputName="rmtTolerance"
+              modeName="rmtToleranceMode"
               className="ccs-tolerance-im-ms"
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemical_alphabet"
-              value={formState.chemical_alphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chem-alph-im-ms"
@@ -504,8 +504,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
             <GroupRadio
               label="Buffer"
-              name="buffer"
-              value={formState.buffer}
+              name="bufferCode"
+              value={formState.bufferCode}
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
@@ -522,9 +522,9 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
             <GroupRadio
               label="Ionization Mode"
-              name="ion_mode"
-              value={formState.ion_mode}
-              options={CEMS_IONIZATION_MODE_OPTIONS}
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ion-mode-group-im-ms"
             />
@@ -533,7 +533,7 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               label="Adducts"
               selectedAdducts={formState.adducts}
               onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ion_mode}
+              ionizationMode={formState.ionizationMode}
               name="adducts"
               className="adducts-im-ms"
             />
@@ -560,27 +560,27 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
                 <TextInput
                   label="Marker Time (min)"
-                  name="marker_time"
+                  name="markerTime"
                   type="number"
-                  value={formState.marker_time}
+                  value={formState.markerTime}
                   onChange={handleChange}
                   placeholder="e.g. 14.24"
                 />
 
                 <TextInput
                   label="Capillary Length (mm)"
-                  name="capillary_length"
+                  name="capillaryLength"
                   type="number"
-                  value={formState.capillary_length}
+                  value={formState.capillaryLength}
                   onChange={handleChange}
                   placeholder="e.g. 1000"
                 />
 
                 <TextInput
                   label="Capillary Voltage (kV)"
-                  name="capillary_voltage"
+                  name="capillaryVoltage"
                   type="number"
-                  value={formState.capillary_voltage}
+                  value={formState.capillaryVoltage}
                   onChange={handleChange}
                   placeholder="e.g. 30"
                 />
@@ -595,9 +595,9 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
                 <TextInput
                   label="Marker 1 Time (min)"
-                  name="marker1_time"
+                  name="marker1Time"
                   type="number"
-                  value={formState.marker1_time}
+                  value={formState.marker1Time}
                   onChange={handleChange}
                   placeholder="e.g. 14.24"
                 />
@@ -610,9 +610,9 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
                 <TextInput
                   label="Marker 2 Time (min)"
-                  name="marker2_time"
+                  name="marker2Time"
                   type="number"
-                  value={formState.marker2_time}
+                  value={formState.marker2Time}
                   onChange={handleChange}
                   placeholder="e.g. 25.29"
                 />

@@ -24,9 +24,9 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
-  CEMS_IONIZATION_MODE_OPTIONS,
-  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   buildFeatureSummaryResults,
@@ -43,19 +43,19 @@ const formatFeatureNumber = (value, digits = 4) => {
 
 const CeMsRmtSearch = () => {
   const createInitialFormState = () => ({
-    masses: "",
-    rmt: "",
-    tolerance: "",
-    tolerance_mode: "PPM",
-    rmt_tolerance: "",
-    rmt_tolerance_mode: "percentage",
-    buffer: "",
+    mzValues: "",
+    relativeMigrationTimes: "",
+    mzTolerance: "",
+    mzToleranceMode: "PPM",
+    rmtTolerance: "",
+    rmtToleranceMode: "PERCENTAGE",
+    bufferCode: "",
     temperature: "",
     polarity: "",
-    rmt_reference: "",
-    chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
+    rmtReference: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
-    ion_mode: "positive",
+    ionizationMode: "POSITIVE",
     adducts: [],
   });
 
@@ -71,21 +71,21 @@ const CeMsRmtSearch = () => {
 
   const loadDemoData = () => {
     setFormState({
-      masses: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
+      mzValues: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
         "\n"
       ),
-      rmt: ["0.85", "0.86", "1.07", "0.93", "0.42"].join("\n"),
-      tolerance: "10",
-      tolerance_mode: "PPM",
-      rmt_tolerance: "10",
-      rmt_tolerance_mode: "percentage",
-      buffer: "FORMIC_ACID_1M",
+      relativeMigrationTimes: ["0.85", "0.86", "1.07", "0.93", "0.42"].join("\n"),
+      mzTolerance: "10",
+      mzToleranceMode: "PPM",
+      rmtTolerance: "10",
+      rmtToleranceMode: "PERCENTAGE",
+      bufferCode: "FORMIC_ACID_1M",
       temperature: "20",
       polarity: "Direct",
-      rmt_reference: "L-Methionine sulfone",
-      chemical_alphabet: "CHNOPS",
+      rmtReference: "L-Methionine sulfone",
+      formulaType: "CHNOPS",
       deuterium: false,
-      ion_mode: "positive",
+      ionizationMode: "POSITIVE",
       adducts: [
         "[M+H]+",
         "[M+2H]2+",
@@ -150,15 +150,15 @@ const CeMsRmtSearch = () => {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    const masses = parseRequiredNumberList(formState.masses);
-    const rmtValues = parseRequiredNumberList(formState.rmt);
+    const mzValues = parseRequiredNumberList(formState.mzValues);
+    const rmtValues = parseRequiredNumberList(formState.relativeMigrationTimes);
 
-    if (!masses.length || !rmtValues.length) {
+    if (!mzValues.length || !rmtValues.length) {
       alert("Experimental m/z values and RMT values are required.");
       return;
     }
 
-    if (masses.length !== rmtValues.length) {
+    if (mzValues.length !== rmtValues.length) {
       alert("Experimental m/z values and RMT values must have the same length.");
       return;
     }
@@ -166,23 +166,23 @@ const CeMsRmtSearch = () => {
     setLoading(true);
 
     const formattedData = {
-      masses,
-      tolerance: parseFlexibleNumber(formState.tolerance),
-      tolerance_mode: formState.tolerance_mode,
-      rmt: rmtValues,
-      rmt_tolerance: parseFlexibleNumber(formState.rmt_tolerance),
-      rmt_tolerance_mode: formState.rmt_tolerance_mode,
-      buffer: formState.buffer,
+      mzValues,
+      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
+      mzToleranceMode: formState.mzToleranceMode,
+      relativeMigrationTimes: rmtValues,
+      rmtTolerance: parseFlexibleNumber(formState.rmtTolerance),
+      rmtToleranceMode: formState.rmtToleranceMode,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
-      rmt_reference: formState.rmt_reference,
-      chemical_alphabet: toDeuteriumAwareAlphabet(
-        formState.chemical_alphabet,
+      rmtReference: formState.rmtReference,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
-      ion_mode: formState.ion_mode,
+      ionizationMode: formState.ionizationMode,
       adducts: formState.adducts,
     };
 
@@ -228,18 +228,18 @@ const CeMsRmtSearch = () => {
 
   const compoundFilters = useMemo(
     () => ({
-      bufferCode: formState.buffer,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
-      ionizationMode: toCeMsMetadataIonizationMode(formState.ion_mode),
+      ionizationMode: toCeMsMetadataIonizationMode(formState.ionizationMode),
     }),
     [
-      formState.buffer,
+      formState.bufferCode,
       formState.temperature,
       formState.polarity,
-      formState.ion_mode,
+      formState.ionizationMode,
     ]
   );
 
@@ -259,24 +259,24 @@ const CeMsRmtSearch = () => {
   );
 
   useEffect(() => {
-    if (!ceMsOptions || !formState.rmt_reference) {
+    if (!ceMsOptions || !formState.rmtReference) {
       return;
     }
 
     const availableLookup = new Set(availableReferenceCompounds);
-    if (availableLookup.has(formState.rmt_reference)) {
+    if (availableLookup.has(formState.rmtReference)) {
       return;
     }
 
     setFormState((prev) =>
-      prev.rmt_reference
+      prev.rmtReference
         ? {
             ...prev,
-            rmt_reference: "",
+            rmtReference: "",
           }
         : prev
     );
-  }, [availableReferenceCompounds, ceMsOptions, formState.rmt_reference]);
+  }, [availableReferenceCompounds, ceMsOptions, formState.rmtReference]);
 
   const activeFeatureView = buildGroupedResultsView(
     results[activeFeatureIndex]?.annotationsByAdducts,
@@ -314,46 +314,46 @@ const CeMsRmtSearch = () => {
           <div className="grid-container-ce-ms-markers">
             <TextBoxInput
               label="Experimental m/z Values"
-              name="masses"
-              value={formState.masses}
+              name="mzValues"
+              value={formState.mzValues}
               onChange={handleChange}
               className="masses-text-im-ms"
             />
 
             <TextBoxInput
               label="Relative Migration Times"
-              name="rmt"
-              value={formState.rmt}
+              name="relativeMigrationTimes"
+              value={formState.relativeMigrationTimes}
               onChange={handleChange}
               className="ccs-values-im-ms"
             />
 
             <ToleranceRadio
               label="Tolerance"
-              toleranceValue={formState.tolerance}
-              mzToleranceMode={formState.tolerance_mode}
+              toleranceValue={formState.mzTolerance}
+              mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
-              inputName="tolerance"
-              modeName="tolerance_mode"
+              inputName="mzTolerance"
+              modeName="mzToleranceMode"
               className="tolerance-im-ms"
             />
 
             <ToleranceRadio
               label="RMT Tolerance"
-              toleranceValue={formState.rmt_tolerance}
-              mzToleranceMode={formState.rmt_tolerance_mode}
+              toleranceValue={formState.rmtTolerance}
+              mzToleranceMode={formState.rmtToleranceMode}
               onChange={handleChange}
-              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
-              inputName="rmt_tolerance"
-              modeName="rmt_tolerance_mode"
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              inputName="rmtTolerance"
+              modeName="rmtToleranceMode"
               className="ccs-tolerance-im-ms"
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemical_alphabet"
-              value={formState.chemical_alphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chem-alph-im-ms"
@@ -371,8 +371,8 @@ const CeMsRmtSearch = () => {
 
             <GroupRadio
               label="Buffer"
-              name="buffer"
-              value={formState.buffer}
+              name="bufferCode"
+              value={formState.bufferCode}
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
@@ -389,9 +389,9 @@ const CeMsRmtSearch = () => {
 
             <GroupRadio
               label="Ionization Mode"
-              name="ion_mode"
-              value={formState.ion_mode}
-              options={CEMS_IONIZATION_MODE_OPTIONS}
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ion-mode-group-im-ms"
             />
@@ -400,7 +400,7 @@ const CeMsRmtSearch = () => {
               label="Adducts"
               selectedAdducts={formState.adducts}
               onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ion_mode}
+              ionizationMode={formState.ionizationMode}
               name="adducts"
               className="adducts-im-ms"
             />
@@ -418,8 +418,8 @@ const CeMsRmtSearch = () => {
             {ceMsOptions && allReferenceCompounds.length && !ceMsOptionsError ? (
               <CeMsCompoundSelector
                 label="RMT Reference Compound"
-                name="rmt_reference"
-                value={formState.rmt_reference}
+                name="rmtReference"
+                value={formState.rmtReference}
                 onChange={handleChange}
                 options={allReferenceCompounds}
                 availableOptions={availableReferenceCompounds}
@@ -428,8 +428,8 @@ const CeMsRmtSearch = () => {
             ) : (
               <TextInput
                 label="RMT Reference Compound"
-                name="rmt_reference"
-                value={formState.rmt_reference}
+                name="rmtReference"
+                value={formState.rmtReference}
                 onChange={handleChange}
                 placeholder="e.g. L-Methionine sulfone"
               />

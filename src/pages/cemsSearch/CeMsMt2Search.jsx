@@ -24,9 +24,9 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
-  CEMS_IONIZATION_MODE_OPTIONS,
-  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   buildGroupedResultsView,
@@ -43,22 +43,22 @@ const formatFeatureNumber = (value, digits = 4) => {
 
 const CeMsMt2Search = () => {
   const createInitialFormState = () => ({
-    masses: "",
-    mt: "",
-    tolerance: "",
-    tolerance_mode: "PPM",
-    mt_tolerance: "",
-    mt_tolerance_mode: "percentage",
-    buffer: "",
+    mzValues: "",
+    migrationTimes: "",
+    mzTolerance: "",
+    mzToleranceMode: "PPM",
+    migrationTimeTolerance: "",
+    mtToleranceMode: "PERCENTAGE",
+    bufferCode: "",
     temperature: "",
     polarity: "",
     marker1: "",
-    marker1_time: "",
+    marker1Time: "",
     marker2: "",
-    marker2_time: "",
-    chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
+    marker2Time: "",
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
-    ion_mode: "positive",
+    ionizationMode: "POSITIVE",
     adducts: [],
   });
 
@@ -66,24 +66,24 @@ const CeMsMt2Search = () => {
 
   const loadDemoData = () => {
     setFormState({
-      masses: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
+      mzValues: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
         "\n"
       ),
-      tolerance: "10",
-      tolerance_mode: "PPM",
-      mt: ["11.56", "13.65", "15.62", "12.59", "6.99"].join("\n"),
-      mt_tolerance: "10",
-      mt_tolerance_mode: "percentage",
-      buffer: "FORMIC_ACID_1M",
+      mzTolerance: "10",
+      mzToleranceMode: "PPM",
+      migrationTimes: ["11.56", "13.65", "15.62", "12.59", "6.99"].join("\n"),
+      migrationTimeTolerance: "10",
+      mtToleranceMode: "PERCENTAGE",
+      bufferCode: "FORMIC_ACID_1M",
       temperature: "20",
       polarity: "Direct",
       marker1: "L-Methionine sulfone",
-      marker1_time: "14.24",
+      marker1Time: "14.24",
       marker2: "Hippuric acid",
-      marker2_time: "25.29",
-      chemical_alphabet: "CHNOPS",
+      marker2Time: "25.29",
+      formulaType: "CHNOPS",
       deuterium: false,
-      ion_mode: "positive",
+      ionizationMode: "POSITIVE",
       adducts: [
         "[M+H]+",
         "[M+2H]2+",
@@ -157,30 +157,32 @@ const CeMsMt2Search = () => {
     setLoading(true);
 
     const formattedData = {
-      masses: parseRequiredNumberList(formState.masses),
-      mt: parseRequiredNumberList(formState.mt),
-      tolerance: parseFlexibleNumber(formState.tolerance),
-      tolerance_mode: formState.tolerance_mode,
-      mt_tolerance: parseFlexibleNumber(formState.mt_tolerance),
-      mt_tolerance_mode: formState.mt_tolerance_mode,
-      buffer: formState.buffer,
+      mzValues: parseRequiredNumberList(formState.mzValues),
+      migrationTimes: parseRequiredNumberList(formState.migrationTimes),
+      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
+      mzToleranceMode: formState.mzToleranceMode,
+      migrationTimeTolerance: parseFlexibleNumber(
+        formState.migrationTimeTolerance
+      ),
+      mtToleranceMode: formState.mtToleranceMode,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
       marker1: formState.marker1,
-      marker1_time: formState.marker1_time
-        ? parseFlexibleNumber(formState.marker1_time)
+      marker1Time: formState.marker1Time
+        ? parseFlexibleNumber(formState.marker1Time)
         : null,
       marker2: formState.marker2,
-      marker2_time: formState.marker2_time
-        ? parseFlexibleNumber(formState.marker2_time)
+      marker2Time: formState.marker2Time
+        ? parseFlexibleNumber(formState.marker2Time)
         : null,
-      chemical_alphabet: toDeuteriumAwareAlphabet(
-        formState.chemical_alphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
-      ion_mode: formState.ion_mode,
+      ionizationMode: formState.ionizationMode,
       adducts: formState.adducts,
     };
 
@@ -230,18 +232,18 @@ const CeMsMt2Search = () => {
 
   const compoundFilters = useMemo(
     () => ({
-      bufferCode: formState.buffer,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toCeMsApiPolarity(formState.polarity),
-      ionizationMode: toCeMsMetadataIonizationMode(formState.ion_mode),
+      ionizationMode: toCeMsMetadataIonizationMode(formState.ionizationMode),
     }),
     [
-      formState.buffer,
+      formState.bufferCode,
       formState.temperature,
       formState.polarity,
-      formState.ion_mode,
+      formState.ionizationMode,
     ]
   );
 
@@ -321,46 +323,46 @@ const CeMsMt2Search = () => {
           <div className="grid-container-ce-ms-markers">
             <TextBoxInput
               label="Experimental m/z Values"
-              name="masses"
-              value={formState.masses}
+              name="mzValues"
+              value={formState.mzValues}
               onChange={handleChange}
               className="masses-text-im-ms"
             />
 
             <TextBoxInput
               label="Migration Times (MT)"
-              name="mt"
-              value={formState.mt}
+              name="migrationTimes"
+              value={formState.migrationTimes}
               onChange={handleChange}
               className="ccs-values-im-ms"
             />
 
             <ToleranceRadio
               label="Tolerance"
-              toleranceValue={formState.tolerance}
-              mzToleranceMode={formState.tolerance_mode}
+              toleranceValue={formState.mzTolerance}
+              mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
-              inputName="tolerance"
-              modeName="tolerance_mode"
+              inputName="mzTolerance"
+              modeName="mzToleranceMode"
               className="tolerance-im-ms"
             />
 
             <ToleranceRadio
               label="MT Tolerance"
-              toleranceValue={formState.mt_tolerance}
-              mzToleranceMode={formState.mt_tolerance_mode}
+              toleranceValue={formState.migrationTimeTolerance}
+              mzToleranceMode={formState.mtToleranceMode}
               onChange={handleChange}
-              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
-              inputName="mt_tolerance"
-              modeName="mt_tolerance_mode"
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              inputName="migrationTimeTolerance"
+              modeName="mtToleranceMode"
               className="ccs-tolerance-im-ms"
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemical_alphabet"
-              value={formState.chemical_alphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="chem-alph-im-ms"
@@ -378,8 +380,8 @@ const CeMsMt2Search = () => {
 
             <GroupRadio
               label="Buffer"
-              name="buffer"
-              value={formState.buffer}
+              name="bufferCode"
+              value={formState.bufferCode}
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
@@ -396,9 +398,9 @@ const CeMsMt2Search = () => {
 
             <GroupRadio
               label="Ionization Mode"
-              name="ion_mode"
-              value={formState.ion_mode}
-              options={CEMS_IONIZATION_MODE_OPTIONS}
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ion-mode-group-im-ms"
             />
@@ -407,7 +409,7 @@ const CeMsMt2Search = () => {
               label="Adducts"
               selectedAdducts={formState.adducts}
               onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ion_mode}
+              ionizationMode={formState.ionizationMode}
               name="adducts"
               className="adducts-im-ms"
             />
@@ -444,9 +446,9 @@ const CeMsMt2Search = () => {
 
             <TextInput
               label="Marker 1 Time (min)"
-              name="marker1_time"
+              name="marker1Time"
               type="number"
-              value={formState.marker1_time}
+              value={formState.marker1Time}
               onChange={handleChange}
               placeholder="e.g. 14.24"
             />
@@ -473,9 +475,9 @@ const CeMsMt2Search = () => {
 
             <TextInput
               label="Marker 2 Time (min)"
-              name="marker2_time"
+              name="marker2Time"
               type="number"
-              value={formState.marker2_time}
+              value={formState.marker2Time}
               onChange={handleChange}
               placeholder="e.g. 25.29"
             />

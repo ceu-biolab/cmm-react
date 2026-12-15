@@ -49,16 +49,6 @@ export const IONIZATION_MODE_OPTIONS = [
   { value: "NEGATIVE", label: "Negative" },
 ];
 
-export const CEMS_IONIZATION_MODE_OPTIONS = [
-  { value: "positive", label: "Positive" },
-  { value: "negative", label: "Negative" },
-];
-
-export const CEMS_EFFMOB_IONIZATION_MODE_OPTIONS = [
-  { value: "Positive", label: "Positive" },
-  { value: "Negative", label: "Negative" },
-];
-
 export const MZ_TOLERANCE_MODE_OPTIONS = [
   { value: "PPM", label: "ppm" },
   { value: "MDA", label: "mDa" },
@@ -72,11 +62,6 @@ export const GCMS_MZ_TOLERANCE_MODE_OPTIONS = [
 export const RELATIVE_TOLERANCE_MODE_OPTIONS = [
   { value: "PERCENTAGE", label: "%" },
   { value: "ABSOLUTE", label: "Absolute" },
-];
-
-export const CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS = [
-  { value: "percentage", label: "%" },
-  { value: "absolute", label: "Absolute" },
 ];
 
 const API_BASE = (() => {

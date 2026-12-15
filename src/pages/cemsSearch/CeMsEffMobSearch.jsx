@@ -16,9 +16,9 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
-  CEMS_EFFMOB_IONIZATION_MODE_OPTIONS,
-  CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS,
+  IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
+  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   buildGroupedResultsView,
@@ -43,18 +43,18 @@ const formatFeatureNumber = (value, digits = 4) => {
 
 const CeMsEffMobSearch = () => {
   const createInitialFormState = () => ({
-    mz_values: "",
-    effective_mobilities: "",
-    mz_tolerance: "",
-    mz_tolerance_mode: "PPM",
-    eff_mob_tolerance: "",
-    eff_mob_tolerance_mode: "percentage",
-    buffer_code: "",
+    mzValues: "",
+    effectiveMobilities: "",
+    mzTolerance: "",
+    mzToleranceMode: "PPM",
+    effectiveMobilityTolerance: "",
+    effectiveMobilityToleranceMode: "PERCENTAGE",
+    bufferCode: "",
     temperature: "",
     polarity: "",
-    chemical_alphabet: DEFAULT_CHEMICAL_ALPHABET,
+    formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
-    ionization_mode: "Positive",
+    ionizationMode: "POSITIVE",
     adducts: [],
   });
 
@@ -62,20 +62,20 @@ const CeMsEffMobSearch = () => {
 
   const loadDemoData = () => {
     setFormState({
-      mz_values: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
+      mzValues: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
         "\n"
       ),
-      effective_mobilities: ["1174", "1060", "646", "931", "3192"].join("\n"),
-      mz_tolerance: "10",
-      mz_tolerance_mode: "MDA",
-      eff_mob_tolerance: "10",
-      eff_mob_tolerance_mode: "percentage",
-      buffer_code: "FORMIC_ACID_1M",
+      effectiveMobilities: ["1174", "1060", "646", "931", "3192"].join("\n"),
+      mzTolerance: "10",
+      mzToleranceMode: "MDA",
+      effectiveMobilityTolerance: "10",
+      effectiveMobilityToleranceMode: "PERCENTAGE",
+      bufferCode: "FORMIC_ACID_1M",
       temperature: "20",
       polarity: "Direct",
-      chemical_alphabet: "CHNOPS",
+      formulaType: "CHNOPS",
       deuterium: false,
-      ionization_mode: "Positive",
+      ionizationMode: "POSITIVE",
       adducts: ["[M+H]+", "[M+2H]2+", "[M+Na]+", "[M+K]+", "[M+NH4]+"],
     });
   };
@@ -125,24 +125,26 @@ const CeMsEffMobSearch = () => {
     setLoading(true);
 
     const formattedData = {
-      mz_values: parseRequiredNumberList(formState.mz_values),
-      effective_mobilities: parseRequiredNumberList(
-        formState.effective_mobilities
+      mzValues: parseRequiredNumberList(formState.mzValues),
+      effectiveMobilities: parseRequiredNumberList(
+        formState.effectiveMobilities
       ),
-      mz_tolerance: parseFlexibleNumber(formState.mz_tolerance),
-      mz_tolerance_mode: formState.mz_tolerance_mode,
-      eff_mob_tolerance: parseFlexibleNumber(formState.eff_mob_tolerance),
-      eff_mob_tolerance_mode: formState.eff_mob_tolerance_mode,
-      buffer_code: formState.buffer_code,
+      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
+      mzToleranceMode: formState.mzToleranceMode,
+      effectiveMobilityTolerance: parseFlexibleNumber(
+        formState.effectiveMobilityTolerance
+      ),
+      effectiveMobilityToleranceMode: formState.effectiveMobilityToleranceMode,
+      bufferCode: formState.bufferCode,
       temperature: formState.temperature
         ? parseFlexibleNumber(formState.temperature)
         : null,
       polarity: toApiPolarity(formState.polarity),
-      chemical_alphabet: toDeuteriumAwareAlphabet(
-        formState.chemical_alphabet,
+      formulaType: toDeuteriumAwareAlphabet(
+        formState.formulaType,
         formState.deuterium
       ),
-      ionization_mode: formState.ionization_mode,
+      ionizationMode: formState.ionizationMode,
       adducts: formState.adducts,
     };
 
@@ -226,33 +228,33 @@ const CeMsEffMobSearch = () => {
           <div className="grid-container-ce-ms-search">
             <TextBoxInput
               label="Experimental m/z Values"
-              name="mz_values"
-              value={formState.mz_values}
+              name="mzValues"
+              value={formState.mzValues}
               onChange={handleChange}
             />
 
             <ToleranceRadio
               label="m/z Tolerance"
-              toleranceValue={formState.mz_tolerance}
-              mzToleranceMode={formState.mz_tolerance_mode}
+              toleranceValue={formState.mzTolerance}
+              mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
-              inputName="mz_tolerance"
-              modeName="mz_tolerance_mode"
+              inputName="mzTolerance"
+              modeName="mzToleranceMode"
               className="mz-tolerance-radio-cems"
             />
 
             <TextBoxInput
               label="Effective Mobilities"
-              name="effective_mobilities"
-              value={formState.effective_mobilities}
+              name="effectiveMobilities"
+              value={formState.effectiveMobilities}
               onChange={handleChange}
             />
 
             <GroupRadio
               label="Chemical Alphabet"
-              name="chemical_alphabet"
-              value={formState.chemical_alphabet}
+              name="formulaType"
+              value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
               className="formula-type-radio-cems"
@@ -270,8 +272,8 @@ const CeMsEffMobSearch = () => {
 
             <GroupRadio
               label="Buffer"
-              name="buffer_code"
-              value={formState.buffer_code}
+              name="bufferCode"
+              value={formState.bufferCode}
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
@@ -287,9 +289,9 @@ const CeMsEffMobSearch = () => {
 
             <GroupRadio
               label="Ionization Mode"
-              name="ionization_mode"
-              value={formState.ionization_mode}
-              options={CEMS_EFFMOB_IONIZATION_MODE_OPTIONS}
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
               className="ionization-mode-cems"
             />
@@ -298,7 +300,7 @@ const CeMsEffMobSearch = () => {
               label="Adducts"
               selectedAdducts={formState.adducts}
               onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionization_mode}
+              ionizationMode={formState.ionizationMode}
               name="adducts"
               className="adducts-checkboxes-cems"
             />
@@ -314,12 +316,12 @@ const CeMsEffMobSearch = () => {
 
             <ToleranceRadio
               label="Effective Mobility Tolerance"
-              toleranceValue={formState.eff_mob_tolerance}
-              mzToleranceMode={formState.eff_mob_tolerance_mode}
+              toleranceValue={formState.effectiveMobilityTolerance}
+              mzToleranceMode={formState.effectiveMobilityToleranceMode}
               onChange={handleChange}
-              unitOptions={CEMS_RELATIVE_TOLERANCE_MODE_OPTIONS}
-              inputName="eff_mob_tolerance"
-              modeName="eff_mob_tolerance_mode"
+              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              inputName="effectiveMobilityTolerance"
+              modeName="effectiveMobilityToleranceMode"
               className="tolerance-radio-cems"
             />
           </div>
