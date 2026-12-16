@@ -120,4 +120,41 @@ describe("CompoundInfoCard", () => {
     expect(screen.queryByText("Ontology Terms:")).not.toBeInTheDocument();
     expect(screen.queryByText("KEGG Reactions:")).not.toBeInTheDocument();
   });
+
+  it("handles missing mass as N/A, formats NP Atlas IDs, decodes charge state, and hides lipid fields for non-lipids", () => {
+    render(
+      <MemoryRouter>
+        <CompoundInfoCard
+          compound={{
+            compoundId: 101,
+            compoundName: "Test Natural Product",
+            formula: "C12H16O4",
+            mass: null,
+            chargeType: 1,
+            chargeNumber: 1,
+            compoundType: "NON_LIPID",
+            numCarbons: 0,
+            doubleBonds: 0,
+            numChains: 0,
+            npatlasID: 1234,
+            references: [
+              { id: "1", name: "DOI Reference", uri: "10.1021/example.123" },
+            ],
+          }}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText("0.0000")).not.toBeInTheDocument();
+    expect(screen.getByText(/Positive \(\+1\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/Lipid Chain Carbons/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "NPA001234" })).toHaveAttribute(
+      "href",
+      "https://www.npatlas.org/explore/compounds/NPA001234"
+    );
+    expect(screen.getByRole("link", { name: "DOI Reference" })).toHaveAttribute(
+      "href",
+      "https://doi.org/10.1021/example.123"
+    );
+  });
 });

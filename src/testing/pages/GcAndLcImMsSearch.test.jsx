@@ -83,7 +83,7 @@ describe("GcMsSearch", () => {
     );
 
     expect(await screen.findByRole("cell", { name: "-75.00" })).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "-5.00" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "-4.76" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "8" })).toBeInTheDocument();
   });
 });

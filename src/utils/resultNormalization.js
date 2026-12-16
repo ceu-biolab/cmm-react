@@ -1,5 +1,6 @@
 const isNil = (value) => value === null || value === undefined;
 const KEGG_PATHWAY_ID_PATTERN = /\b(?:path:)?((?:map|ko|nt|[a-z]{2,4})\d{5})\b/i;
+const KEGG_NETWORK_ID_PATTERN = /^nt\d{5}$/i;
 
 const toMaybeNumber = (value) => {
   if (isNil(value) || value === "") {
@@ -24,7 +25,7 @@ const toRelativeErrorPercent = (absoluteError, referenceValue) => {
   return (normalizedAbsoluteError / normalizedReferenceValue) * 100;
 };
 
-const normalizeIdentifier = (value) => {
+export const normalizeIdentifier = (value) => {
   if (isNil(value)) {
     return null;
   }
@@ -33,44 +34,175 @@ const normalizeIdentifier = (value) => {
     return null;
   }
   const lower = normalized.toLowerCase();
-  if (lower === "null" || lower === "undefined" || normalized === "0") {
+  if (
+    lower === "null" ||
+    lower === "undefined" ||
+    lower === "n/a" ||
+    normalized === "0"
+  ) {
     return null;
   }
   return normalized;
 };
 
-const externalIdentifierFields = [
-  ["CAS", "casID"],
-  ["KEGG", "keggID"],
-  ["CHEBI", "chebiID"],
-  ["HMDB", "hmdbID"],
-  ["LipidMaps", "lmID"],
-  ["PubChem", "pcID"],
-  ["KNApSAcK", "knapsackID"],
-  ["NP Atlas", "npatlasID"],
-  ["Agilent", "agilentID"],
-  ["InHouse", "inHouseID"],
-  ["Aspergillus", "aspergillusID"],
-  ["FAHFA", "fahfaID"],
-  ["OH Position", "ohPositionID"],
+export const formatNpAtlasId = (value) => {
+  const cleaned = normalizeIdentifier(value);
+  if (!cleaned) {
+    return null;
+  }
+  if (/^NPA\d+$/i.test(cleaned)) {
+    return cleaned.toUpperCase();
+  }
+  if (/^\d+$/.test(cleaned)) {
+    return `NPA${cleaned.padStart(6, "0")}`;
+  }
+  return cleaned;
+};
+
+export const EXTERNAL_IDENTIFIER_CONFIG = [
+  {
+    key: "casID",
+    aliases: ["casID", "casId", "CAS"],
+    label: "CAS",
+    buildUrl: (id) =>
+      `https://commonchemistry.cas.org/detail?cas_rn=${encodeURIComponent(id)}`,
+  },
+  {
+    key: "keggID",
+    aliases: ["keggID", "keggId"],
+    label: "KEGG",
+    buildUrl: (id) =>
+      `https://www.kegg.jp/dbget-bin/www_bget?cpd:${encodeURIComponent(id)}`,
+  },
+  {
+    key: "chebiID",
+    aliases: ["chebiID", "chebiId"],
+    label: "CHEBI",
+    buildUrl: (id) => {
+      const bareId = id.replace(/^CHEBI:/i, "");
+      return `https://www.ebi.ac.uk/chebi/searchId.do?chebiId=CHEBI:${encodeURIComponent(
+        bareId
+      )}`;
+    },
+  },
+  {
+    key: "hmdbID",
+    aliases: ["hmdbID", "hmdbId"],
+    label: "HMDB",
+    buildUrl: (id) =>
+      `https://hmdb.ca/metabolites/${encodeURIComponent(id)}`,
+  },
+  {
+    key: "lmID",
+    aliases: ["lmID", "lmId"],
+    label: "LipidMaps",
+    buildUrl: (id) =>
+      `https://www.lipidmaps.org/data/LMSDRecord.php?LMID=${encodeURIComponent(
+        id
+      )}`,
+  },
+  {
+    key: "pcID",
+    aliases: ["pcID", "pcId"],
+    label: "PubChem",
+    buildUrl: (id) =>
+      `https://pubchem.ncbi.nlm.nih.gov/compound/${encodeURIComponent(id)}`,
+  },
+  {
+    key: "knapsackID",
+    aliases: ["knapsackID", "knapsackId"],
+    label: "KNApSAcK",
+    buildUrl: (id) =>
+      `https://www.knapsackfamily.com/knapsack_core/information.php?word=${encodeURIComponent(
+        id
+      )}`,
+  },
+  {
+    key: "npatlasID",
+    aliases: ["npatlasID", "npatlasId"],
+    label: "NP Atlas",
+    formatValue: formatNpAtlasId,
+    buildUrl: (id) =>
+      `https://www.npatlas.org/explore/compounds/${encodeURIComponent(
+        formatNpAtlasId(id)
+      )}`,
+  },
+  {
+    key: "agilentID",
+    aliases: ["agilentID", "agilentId"],
+    label: "Agilent",
+    buildUrl: null,
+  },
+  {
+    key: "inHouseID",
+    aliases: ["inHouseID", "inHouseId"],
+    label: "InHouse",
+    buildUrl: null,
+  },
+  {
+    key: "aspergillusID",
+    aliases: ["aspergillusID", "aspergillusId"],
+    label: "Aspergillus",
+    buildUrl: null,
+  },
+  {
+    key: "fahfaID",
+    aliases: ["fahfaID", "fahfaId"],
+    label: "FAHFA",
+    buildUrl: null,
+  },
+  {
+    key: "ohPositionID",
+    aliases: ["ohPositionID", "ohPositionId"],
+    label: "OH Position",
+    buildUrl: null,
+  },
 ];
 
-const buildExternalIds = (compound = {}) =>
-  externalIdentifierFields
-    .map(([label, key]) => {
-      const value = normalizeIdentifier(compound[key]);
-      return value ? `${label}: ${value}` : null;
-    })
-    .filter(Boolean)
-    .join("; ");
-
 const firstMeaningfulValue = (source, keys) => {
+  if (!source || typeof source !== "object") {
+    return null;
+  }
   for (const key of keys) {
     if (Object.hasOwn(source, key) && !isNil(source[key])) {
       return source[key];
     }
   }
   return null;
+};
+
+export const getExternalIdentifierEntries = (compound = {}) =>
+  EXTERNAL_IDENTIFIER_CONFIG.map((config) => {
+    const rawValue = firstMeaningfulValue(compound, config.aliases);
+    const cleaned = normalizeIdentifier(rawValue);
+    if (!cleaned) {
+      return null;
+    }
+    const displayValue = config.formatValue
+      ? config.formatValue(cleaned)
+      : cleaned;
+    return {
+      key: config.key,
+      label: config.label,
+      value: cleaned,
+      displayValue,
+      url: config.buildUrl ? config.buildUrl(cleaned) : null,
+    };
+  }).filter(Boolean);
+
+const buildExternalIds = (compound = {}) =>
+  getExternalIdentifierEntries(compound)
+    .map((entry) => `${entry.label}: ${entry.displayValue}`)
+    .join("; ");
+
+const buildKeggPathwayUrl = (keggId) => {
+  if (!keggId) {
+    return null;
+  }
+  if (KEGG_NETWORK_ID_PATTERN.test(keggId)) {
+    return `https://www.kegg.jp/entry/${keggId}`;
+  }
+  return `https://www.kegg.jp/kegg-bin/show_pathway?${keggId}`;
 };
 
 const pickScoreValues = (scoreEntry = {}) => {
@@ -213,9 +345,7 @@ const normalizePathwayEntry = (entry) => {
       name,
       pathwayMap: keggPathwayId,
       keggPathwayId,
-      keggPathwayUrl: keggPathwayId
-        ? `https://www.kegg.jp/kegg-bin/show_pathway?${keggPathwayId}`
-        : null,
+      keggPathwayUrl: buildKeggPathwayUrl(keggPathwayId),
     };
   }
 
@@ -256,7 +386,7 @@ const normalizePathwayEntry = (entry) => {
       extractKeggPathwayId(name) ||
       extractKeggPathwayId(urlCandidate);
     const keggPathwayUrl = keggPathwayId
-      ? `https://www.kegg.jp/kegg-bin/show_pathway?${keggPathwayId}`
+      ? buildKeggPathwayUrl(keggPathwayId)
       : urlCandidate || null;
 
     if (!name && !mapCandidate && !urlCandidate) {
@@ -328,6 +458,9 @@ export const normalizeCompound = (rawCompound = {}) => {
   const experimentalRI = toMaybeNumber(
     firstMeaningfulValue(rawCompound, ["experimentalRI", "experimentalRi"])
   );
+  const dbRI = toMaybeNumber(
+    firstMeaningfulValue(rawCompound, ["dbRI", "dbRi", "referenceRI", "referenceRi"])
+  );
 
   const normalizedCompound = {
     ...rawCompound,
@@ -338,6 +471,19 @@ export const normalizeCompound = (rawCompound = {}) => {
       "compound_name",
     ]),
     mass: toMaybeNumber(firstMeaningfulValue(rawCompound, ["mass"])),
+    mzCalc: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["mzCalc", "theoreticalMz"])
+    ),
+    neutralMassCalc: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["neutralMassCalc"])
+    ),
+    rank: toMaybeNumber(firstMeaningfulValue(rawCompound, ["rank"])),
+    adduct: firstMeaningfulValue(rawCompound, ["adduct"]),
+    detected:
+      typeof rawCompound.detected === "boolean" ? rawCompound.detected : null,
+    matchedSpectrumId: toMaybeNumber(
+      firstMeaningfulValue(rawCompound, ["matchedSpectrumId"])
+    ),
     massErrorPpm: toMaybeNumber(
       firstMeaningfulValue(rawCompound, [
         "massErrorPpm",
@@ -374,7 +520,7 @@ export const normalizeCompound = (rawCompound = {}) => {
     knapsackID: normalizeIdentifier(
       firstMeaningfulValue(rawCompound, ["knapsackID", "knapsackId"])
     ),
-    npatlasID: normalizeIdentifier(
+    npatlasID: formatNpAtlasId(
       firstMeaningfulValue(rawCompound, ["npatlasID", "npatlasId"])
     ),
     agilentID: normalizeIdentifier(
@@ -412,10 +558,11 @@ export const normalizeCompound = (rawCompound = {}) => {
     libraryPeakCount: toMaybeNumber(
       firstMeaningfulValue(rawCompound, ["libraryPeakCount"])
     ),
+    dbRI,
     riError,
     riErrorPct:
       toMaybeNumber(firstMeaningfulValue(rawCompound, ["riErrorPct"])) ??
-      toRelativeErrorPercent(riError, experimentalRI),
+      toRelativeErrorPercent(riError, dbRI),
     experimentalRI,
     dbEffectiveMobility: toMaybeNumber(
       firstMeaningfulValue(rawCompound, ["dbEffectiveMobility"])
@@ -475,9 +622,26 @@ export const normalizeAnnotation = (annotation = {}, fallbackId = null) => {
   const normalizedCompound = normalizeCompound(compoundLike);
   const normalizedAnnotation = normalizeCompound(annotation);
 
+  const dbRI = normalizedAnnotation.dbRI ?? normalizedCompound.dbRI;
+  const riError = normalizedAnnotation.riError ?? normalizedCompound.riError;
+  const explicitRiErrorPct =
+    toMaybeNumber(firstMeaningfulValue(annotation, ["riErrorPct"])) ??
+    toMaybeNumber(firstMeaningfulValue(compoundLike, ["riErrorPct"]));
+  const riErrorPct =
+    explicitRiErrorPct ?? toRelativeErrorPercent(riError, dbRI);
+
   return {
     ...normalizedCompound,
     compoundId: normalizedCompound.compoundId ?? fallbackId,
+    mzCalc: normalizedAnnotation.mzCalc ?? normalizedCompound.mzCalc,
+    neutralMassCalc:
+      normalizedAnnotation.neutralMassCalc ?? normalizedCompound.neutralMassCalc,
+    rank: normalizedAnnotation.rank ?? normalizedCompound.rank,
+    adduct: normalizedAnnotation.adduct ?? normalizedCompound.adduct,
+    detected: normalizedAnnotation.detected ?? normalizedCompound.detected,
+    matchedSpectrumId:
+      normalizedAnnotation.matchedSpectrumId ??
+      normalizedCompound.matchedSpectrumId,
     massErrorPpm:
       normalizedAnnotation.massErrorPpm ?? normalizedCompound.massErrorPpm,
     finalScore:
@@ -495,9 +659,9 @@ export const normalizeAnnotation = (annotation = {}, fallbackId = null) => {
       normalizedAnnotation.queryPeakCount ?? normalizedCompound.queryPeakCount,
     libraryPeakCount:
       normalizedAnnotation.libraryPeakCount ?? normalizedCompound.libraryPeakCount,
-    riError: normalizedAnnotation.riError ?? normalizedCompound.riError,
-    riErrorPct:
-      normalizedAnnotation.riErrorPct ?? normalizedCompound.riErrorPct,
+    dbRI,
+    riError,
+    riErrorPct,
     experimentalRI:
       normalizedAnnotation.experimentalRI ?? normalizedCompound.experimentalRI,
     dbEffectiveMobility:

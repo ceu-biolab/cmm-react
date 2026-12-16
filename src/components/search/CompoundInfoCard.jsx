@@ -5,7 +5,10 @@ import databaseIcon from "../../assets/svgs/database.svg";
 import CompoundViewer3D from "./CompoundViewer3D";
 import CompoundViewer2D from "./CompoundViewer2D";
 import { useLocation } from "react-router-dom";
-import { extractPathwayEntries } from "../../utils/resultNormalization";
+import {
+  extractPathwayEntries,
+  getExternalIdentifierEntries,
+} from "../../utils/resultNormalization";
 
 const isMeaningfulValue = (value) => {
   if (value === null || value === undefined) {
@@ -20,10 +23,18 @@ const isMeaningfulValue = (value) => {
 };
 
 const toCleanText = (value) => {
-  if (!isMeaningfulValue(value)) {
+  if (value === null || value === undefined) {
     return null;
   }
-  return String(value).trim();
+  const normalized = String(value).trim();
+  if (!normalized) {
+    return null;
+  }
+  const lower = normalized.toLowerCase();
+  if (lower === "null" || lower === "undefined" || lower === "n/a") {
+    return null;
+  }
+  return normalized;
 };
 
 const toSafeHttpUrl = (value) => {
@@ -31,7 +42,65 @@ const toSafeHttpUrl = (value) => {
   if (!cleaned) {
     return null;
   }
-  return /^https?:\/\//i.test(cleaned) ? cleaned : null;
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  if (/^www\./i.test(cleaned)) {
+    return `https://${cleaned}`;
+  }
+  if (/^10\.\d{4,9}\/\S+$/i.test(cleaned)) {
+    return `https://doi.org/${cleaned}`;
+  }
+  return null;
+};
+
+const toFiniteNumber = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const cleaned = toCleanText(value);
+  if (cleaned === null) {
+    return null;
+  }
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+};
+
+const formatChargeState = (chargeType, chargeNumber) => {
+  const typeNum = toFiniteNumber(chargeType);
+  const countNum = toFiniteNumber(chargeNumber);
+
+  if (typeNum === null && countNum === null) {
+    return "N/A";
+  }
+
+  if (typeNum === 0) {
+    return "Neutral (0)";
+  }
+
+  if (typeNum === 1) {
+    const magnitude = countNum && countNum > 0 ? countNum : 1;
+    return `Positive (+${magnitude})`;
+  }
+
+  if (typeNum === -1) {
+    const magnitude = countNum ? Math.abs(countNum) : 1;
+    return `Negative (-${magnitude})`;
+  }
+
+  if (typeNum !== null) {
+    return countNum !== null ? `Code ${typeNum} (charge ${countNum})` : `Code ${typeNum}`;
+  }
+
+  return countNum === 0 ? "Neutral (0)" : String(countNum);
+};
+
+const formatCompoundType = (value) => {
+  const cleaned = toCleanText(value);
+  if (!cleaned) return null;
+  if (cleaned.toUpperCase() === "LIPID") return "Lipid";
+  if (cleaned.toUpperCase() === "NON_LIPID") return "Non-lipid";
+  return cleaned;
 };
 
 const normalizeEntityLinks = (raw) => {
@@ -58,7 +127,7 @@ const normalizeEntityLinks = (raw) => {
     } else if (typeof entry === "object") {
       id = toCleanText(entry.id);
       name = toCleanText(entry.name);
-      uri = toSafeHttpUrl(entry.uri);
+      uri = toSafeHttpUrl(entry.uri ?? entry.link);
       if (!id && !name && !uri) {
         return;
       }
@@ -94,70 +163,57 @@ const getReactionUrl = (entry) => {
   return null;
 };
 
-const displayValue = (value) =>
-  !isMeaningfulValue(value) && value !== 0 && value !== "0" ? "N/A" : value;
-
 const CompoundInfoCard = ({ compound }) => {
   const { search } = useLocation();
   const queryParams = new URLSearchParams(search);
 
-  const getParam = (paramName, defaultValue = "N/A") => {
-    return queryParams.get(paramName) || defaultValue;
-  };
+  const getParam = (paramName) => toCleanText(queryParams.get(paramName));
 
   const compoundName =
-    compound?.compoundName ?? compound?.compound_name ?? getParam("compound_name");
+    toCleanText(compound?.compoundName) ??
+    toCleanText(compound?.compound_name) ??
+    getParam("compound_name");
 
-  const compoundFormula = compound?.formula ?? getParam("formula");
-  const massValue = compound?.mass ?? queryParams.get("mass");
-  const mass = Number(massValue);
+  const compoundFormula = toCleanText(compound?.formula) ?? getParam("formula");
+  const mass = toFiniteNumber(compound?.mass ?? queryParams.get("mass"));
   const chargeType = compound?.chargeType ?? getParam("chargeType");
   const chargeNumber = compound?.chargeNumber ?? getParam("chargeNumber");
-  const numCarbons = compound?.numCarbons ?? getParam("numCarbons");
-  const doubleBonds = compound?.doubleBonds ?? getParam("doubleBonds");
-  const numChains = compound?.numChains ?? getParam("numChains");
+  const chargeLabel = formatChargeState(chargeType, chargeNumber);
 
-  const inchi = compound?.inchi ?? getParam("inchi");
-  const inchiKey = compound?.inchiKey ?? getParam("inchiKey");
-  const smiles = compound?.smiles ?? getParam("smiles");
+  const compoundTypeLabel = formatCompoundType(compound?.compoundType);
+  const lipidType = toCleanText(compound?.lipidType);
+  const numCarbons = toFiniteNumber(compound?.numCarbons ?? getParam("numCarbons"));
+  const doubleBonds = toFiniteNumber(compound?.doubleBonds ?? getParam("doubleBonds"));
+  const numChains = toFiniteNumber(compound?.numChains ?? getParam("numChains"));
 
-  const casID = toCleanText(
-    compound?.casID ?? compound?.casId ?? getParam("casID", null)
-  );
-  const keggID = toCleanText(
-    compound?.keggID ?? compound?.keggId ?? getParam("keggID", null)
-  );
-  const chebiID = toCleanText(
-    compound?.chebiID ?? compound?.chebiId ?? getParam("chebiID", null)
-  );
-  const hmdbID = toCleanText(
-    compound?.hmdbID ?? compound?.hmdbId ?? getParam("hmdbID", null)
-  );
-  const lmID = toCleanText(
-    compound?.lmID ?? compound?.lmId ?? getParam("lmID", null)
-  );
-  const pcID = toCleanText(
-    compound?.pcID ?? compound?.pcId ?? getParam("pcID", null)
-  );
-  const knapsackID = toCleanText(
-    compound?.knapsackID ?? compound?.knapsackId ?? getParam("knapsackID", null)
-  );
-  const npatlasID = toCleanText(
-    compound?.npatlasID ?? compound?.npatlasId ?? getParam("npatlasID", null)
-  );
+  const isLipidDescriptorRelevant =
+    String(compound?.compoundType || "").toUpperCase() === "LIPID" ||
+    Boolean(lipidType) ||
+    (numChains !== null && numChains > 0) ||
+    (numCarbons !== null && numCarbons > 0) ||
+    (doubleBonds !== null && doubleBonds > 0);
 
-  const mol2 = compound?.mol2 ?? queryParams.get("mol2");
-  const sdf = compound?.sdf ?? queryParams.get("sdf");
-  const queryPathways = queryParams.get("pathways");
+  const logP = toFiniteNumber(compound?.logP);
+  const rtPred = toFiniteNumber(compound?.rtPred);
+  const iupacClassification = toCleanText(compound?.iupacClassification);
+  const meshNomenclature = toCleanText(compound?.meshNomenclature);
+  const biologicalActivity = toCleanText(compound?.biologicalActivity);
+
+  const inchi = toCleanText(compound?.inchi) ?? getParam("inchi");
+  const inchiKey = toCleanText(compound?.inchiKey) ?? getParam("inchiKey");
+  const smiles = toCleanText(compound?.smiles) ?? getParam("smiles");
+
+  const mol2 = toCleanText(compound?.mol2) ?? getParam("mol2");
+  const sdf = toCleanText(compound?.sdf) ?? getParam("sdf");
+  const has3DViewer = Boolean(mol2 || sdf);
+
+  const queryPathways = queryParams.get("pathways") || queryParams.get("pathway");
   const pathways = extractPathwayEntries(
     compound?.pathwayEntries ??
       compound?.pathways ??
       compound?.pathway ??
       queryPathways
   );
-  const has3DViewer =
-    (mol2 && mol2 !== "undefined" && mol2 !== "null") ||
-    (sdf && sdf !== "undefined" && sdf !== "null");
 
   const classifications = Array.isArray(compound?.lipidMapsClassifications)
     ? compound.lipidMapsClassifications
@@ -173,48 +229,28 @@ const CompoundInfoCard = ({ compound }) => {
   const references = normalizeEntityLinks(
     compound?.references ?? compound?.reference
   );
-  const databaseReferences = [
-    {
-      label: "CAS",
-      value: casID,
-      url: `https://commonchemistry.cas.org/detail?cas_rn=${casID}`,
-    },
-    {
-      label: "KEGG",
-      value: keggID,
-      url: `https://www.kegg.jp/dbget-bin/www_bget?cpd:${keggID}`,
-    },
-    {
-      label: "CHEBI",
-      value: chebiID,
-      url: `https://www.ebi.ac.uk/chebi/searchId.do?chebiId=CHEBI:${chebiID}`,
-    },
-    {
-      label: "HMDB",
-      value: hmdbID,
-      url: `https://hmdb.ca/metabolites/${hmdbID}`,
-    },
-    {
-      label: "Lipid Maps",
-      value: lmID,
-      url: `https://www.lipidmaps.org/data/LMSDRecord.php?LMID=${lmID}`,
-    },
-    {
-      label: "PubChem",
-      value: pcID,
-      url: `https://pubchem.ncbi.nlm.nih.gov/compound/${pcID}`,
-    },
-    {
-      label: "Knapsack",
-      value: knapsackID,
-      url: `https://www.knapsackfamily.com/knapsack_core/information.php?word=${knapsackID}`,
-    },
-    {
-      label: "NP Atlas",
-      value: npatlasID,
-      url: `https://www.npatlas.org/explore/compounds/${npatlasID}`,
-    },
-  ].filter((item) => isMeaningfulValue(item.value));
+
+  const mergedIdentifierSource = {
+    casID: compound?.casID ?? compound?.casId ?? getParam("casID"),
+    keggID: compound?.keggID ?? compound?.keggId ?? getParam("keggID"),
+    chebiID: compound?.chebiID ?? compound?.chebiId ?? getParam("chebiID"),
+    hmdbID: compound?.hmdbID ?? compound?.hmdbId ?? getParam("hmdbID"),
+    lmID: compound?.lmID ?? compound?.lmId ?? getParam("lmID"),
+    pcID: compound?.pcID ?? compound?.pcId ?? getParam("pcID"),
+    knapsackID:
+      compound?.knapsackID ?? compound?.knapsackId ?? getParam("knapsackID"),
+    npatlasID:
+      compound?.npatlasID ?? compound?.npatlasId ?? getParam("npatlasID"),
+    agilentID: compound?.agilentID ?? compound?.agilentId,
+    inHouseID: compound?.inHouseID ?? compound?.inHouseId,
+    aspergillusID: compound?.aspergillusID ?? compound?.aspergillusId,
+    fahfaID: compound?.fahfaID ?? compound?.fahfaId,
+    ohPositionID: compound?.ohPositionID ?? compound?.ohPositionId,
+  };
+
+  const databaseReferences = getExternalIdentifierEntries(
+    mergedIdentifierSource
+  ).filter((item) => isMeaningfulValue(item.value));
 
   return (
     <div className="page">
@@ -222,46 +258,99 @@ const CompoundInfoCard = ({ compound }) => {
         <section className="compound-layout-card compound-layout-overview">
           <div className="compound-layout-header">
             <div className="compound-layout-icon">
-              <img src={searchIcon} alt="Overview Icon" className="compounds-search-icon" />
+              <img
+                src={searchIcon}
+                alt="Overview Icon"
+                className="compounds-search-icon"
+              />
             </div>
             <strong>Compound Overview</strong>
           </div>
           <div className="compound-name-info-card">{compoundName || "N/A"}</div>
           <ul className="compound-overview-list">
             <li>
-              <strong>Formula:</strong> {displayValue(compoundFormula)}
+              <strong>Formula:</strong> {compoundFormula || "N/A"}
             </li>
             <li>
-              <strong>Mass:</strong> {Number.isFinite(mass) ? mass.toFixed(4) : "N/A"}
+              <strong>Neutral Monoisotopic Mass (Da):</strong>{" "}
+              {mass !== null ? mass.toFixed(4) : "N/A"}
             </li>
             <li>
-              <strong>Charge Type:</strong> {displayValue(chargeType)}
+              <strong>Formal Charge:</strong> {chargeLabel}
             </li>
-            <li>
-              <strong>Charge Number:</strong> {displayValue(chargeNumber)}
-            </li>
-            <li>
-              <strong>Number of Carbons:</strong> {displayValue(numCarbons)}
-            </li>
-            <li>
-              <strong>Double Bonds:</strong> {displayValue(doubleBonds)}
-            </li>
-            <li>
-              <strong>Number of Chains:</strong> {displayValue(numChains)}
-            </li>
+            {compoundTypeLabel ? (
+              <li>
+                <strong>Compound Type:</strong> {compoundTypeLabel}
+              </li>
+            ) : null}
+            {logP !== null ? (
+              <li>
+                <strong>LogP:</strong> {logP.toFixed(2)}
+              </li>
+            ) : null}
+            {rtPred !== null ? (
+              <li>
+                <strong>Predicted RT:</strong> {rtPred.toFixed(3)}
+              </li>
+            ) : null}
+            {isLipidDescriptorRelevant ? (
+              <>
+                {lipidType ? (
+                  <li>
+                    <strong>Lipid Subtype:</strong> {lipidType}
+                  </li>
+                ) : null}
+                {numChains !== null ? (
+                  <li>
+                    <strong>Lipid Chains:</strong> {numChains}
+                  </li>
+                ) : null}
+                {numCarbons !== null ? (
+                  <li>
+                    <strong>Lipid Chain Carbons:</strong> {numCarbons}
+                  </li>
+                ) : null}
+                {doubleBonds !== null ? (
+                  <li>
+                    <strong>Lipid Double Bonds:</strong> {doubleBonds}
+                  </li>
+                ) : null}
+              </>
+            ) : null}
+            {iupacClassification ? (
+              <li>
+                <strong>IUPAC Classification:</strong> {iupacClassification}
+              </li>
+            ) : null}
+            {meshNomenclature ? (
+              <li>
+                <strong>MeSH Nomenclature:</strong> {meshNomenclature}
+              </li>
+            ) : null}
+            {biologicalActivity ? (
+              <li>
+                <strong>Biological Activity:</strong> {biologicalActivity}
+              </li>
+            ) : null}
           </ul>
         </section>
 
         <section className="compound-layout-card compound-layout-visual">
           <div className="compound-layout-header">
             <div className="compound-layout-icon">
-              <img src={clickIcon} alt="Viewer Icon" className="compounds-search-icon" />
+              <img
+                src={clickIcon}
+                alt="Viewer Icon"
+                className="compounds-search-icon"
+              />
             </div>
             <strong>Structure Viewers</strong>
           </div>
           <div
             className={`compound-viewers-grid ${
-              has3DViewer ? "compound-viewers-grid--dual" : "compound-viewers-grid--single"
+              has3DViewer
+                ? "compound-viewers-grid--dual"
+                : "compound-viewers-grid--single"
             }`}
           >
             {has3DViewer && (
@@ -321,18 +410,26 @@ const CompoundInfoCard = ({ compound }) => {
 
         <section className="compound-layout-card compound-layout-context">
           <div className="compound-layout-header">
-            <strong>Database & References</strong>
+            <strong>Database &amp; References</strong>
           </div>
           <div className="identifiers-box">
             <strong>Database References</strong>
             <ul>
               {databaseReferences.length > 0 ? (
                 databaseReferences.map((item) => (
-                  <li key={item.label}>
+                  <li key={item.key}>
                     {item.label}:{" "}
-                    <a href={item.url} target="_blank" rel="noopener noreferrer">
-                      {item.value}
-                    </a>
+                    {item.url ? (
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {item.displayValue}
+                      </a>
+                    ) : (
+                      <span>{item.displayValue}</span>
+                    )}
                   </li>
                 ))
               ) : (
@@ -341,7 +438,7 @@ const CompoundInfoCard = ({ compound }) => {
             </ul>
           </div>
           <div className="identifiers-box">
-            <strong>Classification & Context</strong>
+            <strong>Classification &amp; Context</strong>
             <ul>
               {classifications.length > 0 ? (
                 classifications.map((entry, index) => (
