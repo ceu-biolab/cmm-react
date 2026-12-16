@@ -52,7 +52,9 @@ describe("ResultsTable sorting", () => {
     ];
     renderTable({ results });
     expect(rowNames()).toEqual(["Ten", "Missing", "Two", "Another two"]);
-    const header = screen.getByRole("columnheader", { name: "Mass" });
+    const header = screen.getByRole("columnheader", {
+      name: "Neutral Mass (Da)",
+    });
     expect(header).toHaveAttribute("aria-sort", "none");
 
     await user.click(within(header).getByRole("button"));
@@ -62,6 +64,11 @@ describe("ResultsTable sorting", () => {
     await user.click(within(header).getByRole("button"));
     expect(rowNames()).toEqual(["Ten", "Two", "Another two", "Missing"]);
     expect(header).toHaveAttribute("aria-sort", "descending");
+
+    // 3rd click clears sort and restores initial backend order
+    await user.click(within(header).getByRole("button"));
+    expect(rowNames()).toEqual(["Ten", "Missing", "Two", "Another two"]);
+    expect(header).toHaveAttribute("aria-sort", "none");
     expect(results.map((row) => row.compoundName)).toEqual(["Ten", "Missing", "Two", "Another two"]);
   });
 
@@ -102,5 +109,35 @@ describe("ResultsTable sorting", () => {
     expect(onRowClick).toHaveBeenCalledWith(expect.objectContaining({ compoundName: "Alpha" }), "match-1");
     await user.click(within(rows[1]).getByRole("cell", { name: "Zeta" }));
     expect(onRowClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders clean /compound/:id links without query spam, DB RI, Theoretical m/z, and padded NP Atlas links", () => {
+    renderTable({
+      results: [
+        {
+          compoundId: 505,
+          compoundName: "Clean Link Compound",
+          mass: 200.1234,
+          mzCalc: 201.1307,
+          dbRI: 1575,
+          npatlasID: 42,
+        },
+      ],
+    });
+
+    expect(screen.getByRole("link", { name: "505" })).toHaveAttribute(
+      "href",
+      "/compound/505"
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Theoretical m/z" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "DB RI" })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "NPA000042" })).toHaveAttribute(
+      "href",
+      "https://www.npatlas.org/explore/compounds/NPA000042"
+    );
   });
 });

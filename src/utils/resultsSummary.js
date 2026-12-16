@@ -6,6 +6,21 @@ const normalizeResultEntries = (results = {}) =>
     ensureArray(compounds),
   ]);
 
+const enrichCompoundWithGroup = (compound, { label, labelKey, detected }) => {
+  if (!compound || typeof compound !== "object") {
+    return compound;
+  }
+
+  const next = { ...compound };
+  if (labelKey === "adduct" && label && !next.adduct) {
+    next.adduct = label;
+  }
+  if (typeof detected === "boolean" && next.detected === undefined) {
+    next.detected = detected;
+  }
+  return next;
+};
+
 export const groupsToResultMap = (
   groups = [],
   {
@@ -16,7 +31,11 @@ export const groupsToResultMap = (
 ) =>
   ensureArray(groups).reduce((acc, group, index) => {
     const label = group?.[labelKey] || `${fallbackLabel} ${index + 1}`;
-    const compounds = ensureArray(group?.[compoundsKey]);
+    const detected =
+      typeof group?.detected === "boolean" ? group.detected : undefined;
+    const compounds = ensureArray(group?.[compoundsKey]).map((compound) =>
+      enrichCompoundWithGroup(compound, { label, labelKey, detected })
+    );
 
     if (!acc[label]) {
       acc[label] = [];
@@ -140,9 +159,17 @@ export const singleGroupResultMap = (label = "Results", compounds = []) => ({
 
 export const flattenGroupCompounds = (
   groups = [],
-  compoundsKey = "compounds"
+  compoundsKey = "compounds",
+  { labelKey = "adduct" } = {}
 ) =>
-  ensureArray(groups).flatMap((group) => ensureArray(group?.[compoundsKey]));
+  ensureArray(groups).flatMap((group) => {
+    const label = group?.[labelKey] || null;
+    const detected =
+      typeof group?.detected === "boolean" ? group.detected : undefined;
+    return ensureArray(group?.[compoundsKey]).map((compound) =>
+      enrichCompoundWithGroup(compound, { label, labelKey, detected })
+    );
+  });
 
 export const buildFeatureSummaryResults = (
   features = [],
@@ -165,3 +192,28 @@ export const buildFeatureSummaryResults = (
     acc[label || `${fallbackLabel} ${index + 1}`] = compounds;
     return acc;
   }, {});
+
+export const buildFeatureExportGroups = (
+  features = [],
+  {
+    getFeatureLabel,
+    getFeatureCompounds,
+    getFeatureMeta,
+    fallbackLabel = "Feature",
+  } = {}
+) =>
+  ensureArray(features).map((feature, index) => ({
+    featureIndex: index + 1,
+    featureLabel:
+      (typeof getFeatureLabel === "function"
+        ? getFeatureLabel(feature, index)
+        : null) || `${fallbackLabel} ${index + 1}`,
+    featureMeta:
+      typeof getFeatureMeta === "function"
+        ? getFeatureMeta(feature, index) || {}
+        : {},
+    compounds:
+      typeof getFeatureCompounds === "function"
+        ? ensureArray(getFeatureCompounds(feature, index))
+        : [],
+  }));

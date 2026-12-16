@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useEffect, useState } from "react";
 import ResultsTable from "./ResultsTable";
 
 const ResultsDropdownGroup = ({
@@ -7,8 +7,14 @@ const ResultsDropdownGroup = ({
   defaultOpen = false,
   detected = false,
   tableProps = {},
+  resetKey = null,
 }) => {
   const [isOpen, setIsOpen] = useState(Boolean(defaultOpen || detected));
+
+  useEffect(() => {
+    setIsOpen(Boolean(defaultOpen || detected));
+  }, [defaultOpen, detected, resetKey]);
+
   const normalizedCompounds = Array.isArray(compounds) ? compounds : [];
   if (normalizedCompounds.length === 0) {
     return null;
@@ -26,6 +32,7 @@ const ResultsDropdownGroup = ({
         <button
           type="button"
           className="dropdown-toggle"
+          aria-expanded={isOpen}
           onClick={() => setIsOpen((prev) => !prev)}
         >
           <span className="dropdown-toggle-title">{title}</span>

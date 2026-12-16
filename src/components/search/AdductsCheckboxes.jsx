@@ -1,5 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+
+const PERMANENTLY_CHARGED_ADDUCTS = new Set([
+  "[M]+",
+  "[M]2+",
+  "[M+H]2+",
+  "[M-2H]-",
+]);
+
+const PERMANENT_CHARGE_TOOLTIP =
+  "Permanently charged ion adduct — matches only database compounds with a formal permanent charge.";
 
 const FALLBACK_ADDUCTS = {
   positive: [
@@ -18,9 +28,7 @@ const FALLBACK_ADDUCTS = {
     "[M+CH3OH+H]+",
     "[M+DMSO+H]+",
     "[M+IsoProp+H]+",
-    "[M+C3H9O]+",
     "[M+IsoProp+Na]+",
-    "[M+C3H8ONa]+",
     "[M+H+HCOONa]+",
     "[M+Li]+",
     "[M+2Na-H]+",
@@ -54,7 +62,6 @@ const FALLBACK_ADDUCTS = {
     "[M-2H]2-",
     "[2M-H]-",
     "[M+FA-H]-",
-    "[M+Hac-H]-",
     "[M+CH3COO]-",
     "[M+Na-2H]-",
     "[M+K-2H]-",
@@ -62,7 +69,6 @@ const FALLBACK_ADDUCTS = {
     "[M+Br]-",
     "[M+TFA-H]-",
     "[2M+FA-H]-",
-    "[2M+Hac-H]-",
     "[2M+CH3COO]-",
     "[3M-H]-",
     "[M-3H]3-",
@@ -170,6 +176,9 @@ const AdductsCheckboxes = ({
   name = "adductsString",
   ionizationMode,
   adductsEndpoint = "adducts",
+  required = false,
+  error = "",
+  helperText = "",
 }) => {
   const [adducts, setAdducts] = useState(
     cachedAdductsByEndpoint[adductsEndpoint] ||
@@ -211,6 +220,14 @@ const AdductsCheckboxes = ({
     return adducts?.[modeKey] || [];
   }, [adducts, modeKey]);
 
+  const hasPermanentChargeAdducts = useMemo(
+    () =>
+      availableAdducts.some((adduct) =>
+        PERMANENTLY_CHARGED_ADDUCTS.has(adduct)
+      ),
+    [availableAdducts]
+  );
+
   const notifySelectionChange = useCallback(
     (nextSelection) => {
       if (!onSelectionChange) {
@@ -247,9 +264,7 @@ const AdductsCheckboxes = ({
               availableAdducts
             );
             autoDefaultSelectionRef.current = orderedDefaults;
-            notifySelectionChange(
-              orderedDefaults
-            );
+            notifySelectionChange(orderedDefaults);
             previousAvailableRef.current = availableAdducts;
             return;
           }
@@ -304,9 +319,7 @@ const AdductsCheckboxes = ({
               availableAdducts
             );
             autoDefaultSelectionRef.current = orderedDefaults;
-            notifySelectionChange(
-              orderedDefaults
-            );
+            notifySelectionChange(orderedDefaults);
             previousAvailableRef.current = availableAdducts;
             return;
           }
@@ -353,10 +366,30 @@ const AdductsCheckboxes = ({
     notifySelectionChange(nextSelection);
   };
 
+  const effectiveHelper =
+    helperText ||
+    (hasPermanentChargeAdducts
+      ? "Highlighted ions ([M]+, [M]2+, [M+H]2+, [M-2H]-) match permanently charged compounds only."
+      : "");
+
   return (
-    <div className={`adducts-div ${className}`}>
-      {label && <label className="inner-column-label">{label}</label>}{" "}
-      <div className="scrollable-checkboxes">
+    <div
+      className={`adducts-div field-group ${
+        error ? "has-field-error" : ""
+      } ${className}`.trim()}
+    >
+      {label ? (
+        <label className="inner-column-label">
+          {label}
+          {required ? (
+            <span className="required-indicator" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          ) : null}
+        </label>
+      ) : null}
+      <div className={`scrollable-checkboxes ${error ? "input-invalid" : ""}`.trim()}>
         <label key="select-all">
           <input
             className="checkbox"
@@ -368,20 +401,37 @@ const AdductsCheckboxes = ({
           />
           Select All
         </label>
-        {availableAdducts.map((adduct) => (
-          <label key={adduct}>
-            <input
-              className="checkbox"
-              type="checkbox"
-              name={name}
-              value={adduct}
-              checked={selectedAdducts.includes(adduct)}
-              onChange={() => handleToggleAdduct(adduct)}
-            />
-            {adduct}
-          </label>
-        ))}
+        {availableAdducts.map((adduct) => {
+          const isPermanentCharge = PERMANENTLY_CHARGED_ADDUCTS.has(adduct);
+          return (
+            <label
+              key={adduct}
+              className={
+                isPermanentCharge ? "adduct-option--permanent-charge" : undefined
+              }
+              title={isPermanentCharge ? PERMANENT_CHARGE_TOOLTIP : undefined}
+            >
+              <input
+                className="checkbox"
+                type="checkbox"
+                name={name}
+                value={adduct}
+                checked={selectedAdducts.includes(adduct)}
+                onChange={() => handleToggleAdduct(adduct)}
+              />
+              {adduct}
+            </label>
+          );
+        })}
       </div>
+      {effectiveHelper ? (
+        <div className="field-helper-text">{effectiveHelper}</div>
+      ) : null}
+      {error ? (
+        <div className="field-error-text" role="alert">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 };

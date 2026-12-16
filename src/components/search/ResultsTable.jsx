@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from "react";
-import { Link, createSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
+  EXTERNAL_IDENTIFIER_CONFIG,
   extractPathwayEntries,
+  getExternalIdentifierEntries,
   normalizeCompound,
 } from "../../utils/resultNormalization";
 
@@ -69,104 +71,24 @@ const PathwaysCell = ({ pathways = [] }) => {
   );
 };
 
-const identifierConfig = [
-  {
-    label: "CAS",
-    key: "casID",
-    linkBuilder: (value) =>
-      `https://commonchemistry.cas.org/detail?cas_rn=${value}`,
-  },
-  {
-    label: "KEGG",
-    key: "keggID",
-    linkBuilder: (value) => `https://www.kegg.jp/dbget-bin/www_bget?cpd:${value}`,
-  },
-  {
-    label: "CHEBI",
-    key: "chebiID",
-    linkBuilder: (value) =>
-      `https://www.ebi.ac.uk/chebi/searchId.do?chebiId=CHEBI:${value}`,
-  },
-  {
-    label: "HMDB",
-    key: "hmdbID",
-    linkBuilder: (value) => `https://hmdb.ca/metabolites/${value}`,
-  },
-  {
-    label: "LipidMaps",
-    key: "lmID",
-    linkBuilder: (value) =>
-      `https://www.lipidmaps.org/data/LMSDRecord.php?LMID=${value}`,
-  },
-  {
-    label: "PubChem",
-    key: "pcID",
-    linkBuilder: (value) => `https://pubchem.ncbi.nlm.nih.gov/compound/${value}`,
-  },
-  {
-    label: "KNApSAcK",
-    key: "knapsackID",
-    linkBuilder: (value) =>
-      `https://www.knapsackfamily.com/knapsack_core/information.php?word=${value}`,
-  },
-  {
-    label: "NP Atlas",
-    key: "npatlasID",
-    linkBuilder: (value) => `https://www.npatlas.org/explore/compounds/${value}`,
-  },
-  {
-    label: "Agilent",
-    key: "agilentID",
-  },
-  {
-    label: "InHouse",
-    key: "inHouseID",
-  },
-  {
-    label: "Aspergillus",
-    key: "aspergillusID",
-  },
-  {
-    label: "FAHFA",
-    key: "fahfaID",
-  },
-  {
-    label: "OH Position",
-    key: "ohPositionID",
-  },
-];
-
 const IdentifiersCell = ({ row }) => {
-  const values = identifierConfig
-    .map(({ label, key, linkBuilder }) => {
-      const value = row?.[key];
-      if (!hasValue(value)) {
-        return null;
-      }
+  const entries = getExternalIdentifierEntries(row);
 
-      return {
-        label,
-        value,
-        href: linkBuilder ? linkBuilder(value) : null,
-      };
-    })
-    .filter(Boolean);
-
-  if (!values.length) {
+  if (!entries.length) {
     return EMPTY_VALUE;
   }
 
   return (
     <div className="identifiers-cell">
-      {values.map((item) => (
-        <span key={`${item.label}-${item.value}`} className="identifier-pill">
+      {entries.map((item) => (
+        <span key={`${item.key}-${item.value}`} className="identifier-pill">
           <strong>{item.label}</strong>:{" "}
-          {item.href ? (
-            <a href={item.href} target="_blank" rel="noopener noreferrer">
-              {item.value}
+          {item.url ? (
+            <a href={item.url} target="_blank" rel="noopener noreferrer">
+              {item.displayValue}
             </a>
           ) : (
-            item.value
+            item.displayValue
           )}
         </span>
       ))}
@@ -174,19 +96,26 @@ const IdentifiersCell = ({ row }) => {
   );
 };
 
-const externalLinkMap = {
-  CAS: (value) => `https://commonchemistry.cas.org/detail?cas_rn=${value}`,
-  KEGG: (value) => `https://www.kegg.jp/dbget-bin/www_bget?cpd:${value}`,
-  CHEBI: (value) =>
-    `https://www.ebi.ac.uk/chebi/searchId.do?chebiId=CHEBI:${value}`,
-  HMDB: (value) => `https://hmdb.ca/metabolites/${value}`,
-  LipidMaps: (value) =>
-    `https://www.lipidmaps.org/data/LMSDRecord.php?LMID=${value}`,
-  PubChem: (value) => `https://pubchem.ncbi.nlm.nih.gov/compound/${value}`,
-  KNApSAcK: (value) =>
-    `https://www.knapsackfamily.com/knapsack_core/information.php?word=${value}`,
-  "NP Atlas": (value) =>
-    `https://www.npatlas.org/explore/compounds/${value}`,
+const externalLinkByLabel = EXTERNAL_IDENTIFIER_CONFIG.reduce((acc, item) => {
+  if (item.buildUrl) {
+    acc[item.label] = item.buildUrl;
+  }
+  return acc;
+}, {});
+
+const SIGNED_ERROR_TOOLTIPS = {
+  massErrorPpm:
+    "Signed mass error in ppm: (experimental − theoretical) / theoretical × 10⁶.",
+  riError: "Signed retention index error: experimental RI − database RI.",
+  riErrorPct:
+    "Signed relative retention index error (IUPAC): (experimental RI − database RI) / database RI × 100%.",
+  ccsError: "Signed CCS error in Å²: experimental CCS − database CCS.",
+  ccsErrorPct:
+    "Signed relative CCS error (IUPAC): (experimental CCS − database CCS) / database CCS × 100%.",
+  mobilityErrorPct:
+    "Signed relative effective mobility error (IUPAC): (experimental − database) / database × 100%.",
+  rmtErrorPct:
+    "Signed relative migration time error (IUPAC): (experimental RMT − database RMT) / database RMT × 100%.",
 };
 
 const getColumns = (normalizedResults, options = {}) => {
@@ -194,6 +123,8 @@ const getColumns = (normalizedResults, options = {}) => {
     extraColumns = [],
     forceColumns = [],
     hiddenColumns = [],
+    columnLabelOverrides = {},
+    columnTooltipOverrides = {},
   } = options;
   const forcedColumns = new Set(forceColumns);
   const hiddenColumnKeys = new Set(hiddenColumns);
@@ -208,28 +139,73 @@ const getColumns = (normalizedResults, options = {}) => {
       (column?.always || hasAny(column.key))
   );
 
-  return [
+  const rawColumns = [
     { header: "ID", key: "compoundId", type: "id" },
-    { header: "Name", key: "compoundName" },
+    { header: "Name", key: "compoundName", className: "name-column" },
     { header: "Formula", key: "formula", className: "formula-column" },
-    { header: "Mass", key: "mass", type: "number", digits: 4 },
+    {
+      header: "Neutral Mass (Da)",
+      key: "mass",
+      type: "number",
+      digits: 4,
+      tooltip: "Neutral monoisotopic mass in Daltons.",
+    },
+    ...(hasAny("mzCalc")
+      ? [
+          {
+            header: "Theoretical m/z",
+            key: "mzCalc",
+            type: "number",
+            digits: 4,
+            tooltip: "Calculated theoretical m/z for this adduct.",
+          },
+        ]
+      : []),
     {
       header: "m/z Error (ppm)",
       key: "massErrorPpm",
       type: "number",
       digits: 4,
+      tooltip: SIGNED_ERROR_TOOLTIPS.massErrorPpm,
     },
     ...(hasAny("finalScore")
-      ? [{ header: "Final Score", key: "finalScore", type: "number", digits: 4 }]
+      ? [
+          {
+            header: "Final Score",
+            key: "finalScore",
+            type: "number",
+            digits: 4,
+            tooltip:
+              "Composite LC annotation score (geometric mean of available ionization, adduct-relation, and retention-time rule scores).",
+          },
+        ]
       : []),
     ...(hasAny("score")
       ? [{ header: "Score", key: "score", type: "number", digits: 4 }]
       : []),
     ...(hasAny("rtScore")
-      ? [{ header: "RT Score", key: "rtScore", type: "number", digits: 4 }]
+      ? [
+          {
+            header: "RT Score",
+            key: "rtScore",
+            type: "number",
+            digits: 4,
+            tooltip:
+              "Retention-time consistency score based on lipid chain length and unsaturation rules.",
+          },
+        ]
       : []),
     ...(hasAny("adductScore")
-      ? [{ header: "Adduct Score", key: "adductScore", type: "number", digits: 4 }]
+      ? [
+          {
+            header: "Adduct Score",
+            key: "adductScore",
+            type: "number",
+            digits: 4,
+            tooltip:
+              "Score reflecting co-eluting adduct relationships in the feature set.",
+          },
+        ]
       : []),
     ...(hasAny("ionizationScore")
       ? [
@@ -238,6 +214,8 @@ const getColumns = (normalizedResults, options = {}) => {
             key: "ionizationScore",
             type: "number",
             digits: 4,
+            tooltip:
+              "Score reflecting expected ionization behavior under the selected modifier and mode.",
           },
         ]
       : []),
@@ -281,6 +259,17 @@ const getColumns = (normalizedResults, options = {}) => {
           },
         ]
       : []),
+    ...(hasAny("dbRI")
+      ? [
+          {
+            header: "DB RI",
+            key: "dbRI",
+            type: "number",
+            digits: 2,
+            tooltip: "Reference database retention index.",
+          },
+        ]
+      : []),
     ...(hasAny("riError")
       ? [
           {
@@ -288,6 +277,7 @@ const getColumns = (normalizedResults, options = {}) => {
             key: "riError",
             type: "number",
             digits: 2,
+            tooltip: SIGNED_ERROR_TOOLTIPS.riError,
           },
         ]
       : []),
@@ -298,13 +288,14 @@ const getColumns = (normalizedResults, options = {}) => {
             key: "riErrorPct",
             type: "number",
             digits: 2,
+            tooltip: SIGNED_ERROR_TOOLTIPS.riErrorPct,
           },
         ]
       : []),
     ...(hasAny("dbEffectiveMobility")
       ? [
           {
-            header: "DB Eff. Mobility",
+            header: "DB Eff. Mobility (mm²/(kV·min))",
             key: "dbEffectiveMobility",
             type: "number",
             digits: 4,
@@ -312,18 +303,46 @@ const getColumns = (normalizedResults, options = {}) => {
         ]
       : []),
     ...(hasAny("dbCcs")
-      ? [{ header: "DB CCS", key: "dbCcs", type: "number", digits: 3 }]
+      ? [{ header: "DB CCS (Å²)", key: "dbCcs", type: "number", digits: 3 }]
       : []),
     ...(hasAny("ccsError")
-      ? [{ header: "CCS Error (Å²)", key: "ccsError", type: "number", digits: 3 }]
+      ? [
+          {
+            header: "CCS Error (Å²)",
+            key: "ccsError",
+            type: "number",
+            digits: 3,
+            tooltip: SIGNED_ERROR_TOOLTIPS.ccsError,
+          },
+        ]
       : []),
     ...(hasAny("ccsErrorPct")
-      ? [{ header: "CCS Error (%)", key: "ccsErrorPct", type: "number", digits: 2 }]
+      ? [
+          {
+            header: "CCS Error (%)",
+            key: "ccsErrorPct",
+            type: "number",
+            digits: 2,
+            tooltip: SIGNED_ERROR_TOOLTIPS.ccsErrorPct,
+          },
+        ]
       : []),
     ...visibleExtraColumns,
     { header: "External IDs", key: "externalIds", type: "identifiers" },
     { header: "Pathways", key: "pathways", type: "pathways" },
-  ].filter((column) => column?.key && !hiddenColumnKeys.has(column.key));
+  ];
+
+  return rawColumns
+    .filter((column) => column?.key && !hiddenColumnKeys.has(column.key))
+    .map((column) => ({
+      ...column,
+      header: columnLabelOverrides[column.key] || column.header,
+      tooltip:
+        columnTooltipOverrides[column.key] ||
+        column.tooltip ||
+        SIGNED_ERROR_TOOLTIPS[column.key] ||
+        undefined,
+    }));
 };
 
 const ResultsTable = ({
@@ -331,12 +350,19 @@ const ResultsTable = ({
   extraColumns = [],
   forceColumns = [],
   hiddenColumns = [],
+  columnLabelOverrides = {},
+  columnTooltipOverrides = {},
   onRowClick,
   selectedRowId = null,
   getRowId,
   isRowSelectable,
 }) => {
   const [sort, setSort] = useState(null);
+
+  useEffect(() => {
+    setSort(null);
+  }, [results]);
+
   const normalizedResults = useMemo(
     () => (Array.isArray(results) ? results.map(normalizeCompound) : []),
     [results]
@@ -348,12 +374,20 @@ const ResultsTable = ({
         extraColumns,
         forceColumns,
         hiddenColumns,
+        columnLabelOverrides,
+        columnTooltipOverrides,
       }),
-    [normalizedResults, extraColumns, forceColumns, hiddenColumns]
+    [
+      normalizedResults,
+      extraColumns,
+      forceColumns,
+      hiddenColumns,
+      columnLabelOverrides,
+      columnTooltipOverrides,
+    ]
   );
 
   const sortedRows = useMemo(() => {
-    // Preserve original indices for row IDs, selection callbacks and stable ties.
     const rows = normalizedResults.map((item, index) => ({ item, index }));
     const column = columns.find((entry) => entry.key === sort?.key);
     if (!column) return rows;
@@ -361,17 +395,34 @@ const ResultsTable = ({
     return rows.sort((left, right) => {
       const a = getSortValue(left.item, column);
       const b = getSortValue(right.item, column);
-      // Missing values remain last in both directions.
       if (a === null && b === null) return left.index - right.index;
       if (a === null) return 1;
       if (b === null) return -1;
-      const comparison = column.type === "number"
-        ? a - b
-        : a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-      return (sort.direction === "ascending" ? comparison : -comparison)
-        || left.index - right.index;
+      const comparison =
+        column.type === "number"
+          ? a - b
+          : a.localeCompare(b, undefined, {
+              numeric: true,
+              sensitivity: "base",
+            });
+      return (
+        (sort.direction === "ascending" ? comparison : -comparison) ||
+        left.index - right.index
+      );
     });
   }, [normalizedResults, columns, sort]);
+
+  const toggleColumnSort = (columnKey) => {
+    setSort((current) => {
+      if (current?.key !== columnKey) {
+        return { key: columnKey, direction: "ascending" };
+      }
+      if (current.direction === "ascending") {
+        return { key: columnKey, direction: "descending" };
+      }
+      return null;
+    });
+  };
 
   const storeCompound = (compound) => {
     const compoundId = compound?.compoundId ?? compound?.id;
@@ -384,41 +435,46 @@ const ResultsTable = ({
   };
 
   if (!normalizedResults.length) {
-    return <p>No results available</p>;
+    return <p className="results-empty-inline">No results available</p>;
   }
 
   return (
     <div className="results-container">
       <div className="results-table-scroll">
-        <table className="results-table" border="1">
+        <table className="results-table">
           <thead>
             <tr>
-              {columns.map((column) => (
-                <th
-                  key={column.key}
-                  scope="col"
-                  className={column.className || ""}
-                  aria-sort={sort?.key === column.key ? sort.direction : "none"}
-                >
-                  <button
-                    type="button"
-                    className="results-sort-button"
-                    onClick={() => setSort((current) => ({
-                      key: column.key,
-                      direction: current?.key === column.key && current.direction === "ascending"
-                        ? "descending"
-                        : "ascending",
-                    }))}
+              {columns.map((column) => {
+                const isNumeric = column.type === "number";
+                const alignClass = isNumeric ? "num-cell" : "text-cell";
+                return (
+                  <th
+                    key={column.key}
+                    scope="col"
+                    className={`${alignClass} ${column.className || ""}`.trim()}
+                    aria-sort={
+                      sort?.key === column.key ? sort.direction : "none"
+                    }
+                    title={column.tooltip}
                   >
-                    {column.header}{" "}
-                    <span aria-hidden="true">
-                      {sort?.key === column.key
-                        ? sort.direction === "ascending" ? "↑" : "↓"
-                        : "↕"}
-                    </span>
-                  </button>
-                </th>
-              ))}
+                    <button
+                      type="button"
+                      className="results-sort-button"
+                      title={column.tooltip}
+                      onClick={() => toggleColumnSort(column.key)}
+                    >
+                      {column.header}{" "}
+                      <span aria-hidden="true">
+                        {sort?.key === column.key
+                          ? sort.direction === "ascending"
+                            ? "↑"
+                            : "↓"
+                          : "↕"}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -442,50 +498,26 @@ const ResultsTable = ({
                 <tr
                   key={`${compoundId}-${index}`}
                   className={rowSelected ? "selected-result-row" : ""}
-                  onClick={rowSelectable ? () => onRowClick(item, rowId) : undefined}
+                  onClick={
+                    rowSelectable ? () => onRowClick(item, rowId) : undefined
+                  }
                   style={{ cursor: rowSelectable ? "pointer" : "default" }}
                 >
                   {columns.map((column) => {
                     const value = item[column.key];
-                    const cellClassName = column.className || "";
+                    const isNumeric = column.type === "number";
+                    const alignClass = isNumeric ? "num-cell" : "text-cell";
+                    const cellClassName =
+                      `${alignClass} ${column.className || ""}`.trim();
 
                     if (column.type === "id") {
                       return (
                         <td
-                          key={column.header}
+                          key={column.key}
                           className={`id-column ${cellClassName}`.trim()}
                         >
                           <Link
-                            to={{
-                              pathname: `/compound/${compoundId}`,
-                              search: createSearchParams({
-                                compound_name: item.compoundName || item.name,
-                                formula: item.formula,
-                                mass: item.mass,
-                                chargeType: item.chargeType,
-                                chargeNumber: item.chargeNumber,
-                                numCarbons: item.numCarbons,
-                                doubleBonds: item.doubleBonds,
-                                numChains: item.numChains,
-                                inchi: item.inchi,
-                                inchiKey: item.inchiKey,
-                                smiles: item.smiles,
-                                casID: item.casID,
-                                keggID: item.keggID,
-                                chebiID: item.chebiID,
-                                hmdbID: item.hmdbID,
-                                lmID: item.lmID,
-                                pcID: item.pcID,
-                                knapsackID: item.knapsackID,
-                                npatlasID: item.npatlasID,
-                                agilentID: item.agilentID,
-                                inHouseID: item.inHouseID,
-                                aspergillusID: item.aspergillusID,
-                                fahfaID: item.fahfaID,
-                                ohPositionID: item.ohPositionID,
-                                pathway: item.pathway,
-                              }).toString(),
-                            }}
+                            to={`/compound/${encodeURIComponent(compoundId)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(event) => {
@@ -501,7 +533,7 @@ const ResultsTable = ({
 
                     if (column.type === "pathways") {
                       return (
-                        <td key={column.header} className={cellClassName}>
+                        <td key={column.key} className={cellClassName}>
                           <PathwaysCell
                             pathways={item.pathwayEntries || item.pathways}
                           />
@@ -511,7 +543,7 @@ const ResultsTable = ({
 
                     if (column.type === "identifiers") {
                       return (
-                        <td key={column.header} className={cellClassName}>
+                        <td key={column.key} className={cellClassName}>
                           <IdentifiersCell row={item} />
                         </td>
                       );
@@ -519,9 +551,9 @@ const ResultsTable = ({
 
                     if (column.external) {
                       const cleanValue = hasValue(value) ? value : null;
-                      const buildLink = externalLinkMap[column.header];
+                      const buildLink = externalLinkByLabel[column.header];
                       return (
-                        <td key={column.header} className={cellClassName}>
+                        <td key={column.key} className={cellClassName}>
                           {cleanValue && buildLink ? (
                             <a
                               href={buildLink(cleanValue)}
@@ -539,14 +571,14 @@ const ResultsTable = ({
 
                     if (column.type === "number") {
                       return (
-                        <td key={column.header} className={cellClassName}>
+                        <td key={column.key} className={cellClassName}>
                           {formatNumber(value, column.digits)}
                         </td>
                       );
                     }
 
                     return (
-                      <td key={column.header} className={cellClassName}>
+                      <td key={column.key} className={cellClassName}>
                         {hasValue(value) ? value : EMPTY_VALUE}
                       </td>
                     );

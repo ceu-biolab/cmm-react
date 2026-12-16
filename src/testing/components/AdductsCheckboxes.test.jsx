@@ -118,11 +118,46 @@ describe("AdductsCheckboxes", () => {
     expect(screen.getByRole("checkbox", { name: /\[M\+Li\]\+/ })).not.toBeChecked();
   });
 
-  it("includes updated negative-mode fallback adducts such as [M-2H]-", async () => {
+  it("includes updated negative-mode fallback adducts such as [M-2H]- and excludes legacy aliases", async () => {
     render(<StatefulAdductsCheckboxes ionizationMode="NEGATIVE" />);
 
     expect(
       await screen.findByRole("checkbox", { name: "[M-2H]-" })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "[M+CH3COO]-" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "[2M+CH3COO]-" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "[M+Hac-H]-" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "[2M+Hac-H]-" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("excludes positive legacy aliases and annotates permanently charged adducts", () => {
+    render(<StatefulAdductsCheckboxes ionizationMode="POSITIVE" />);
+
+    expect(
+      screen.getByRole("checkbox", { name: "[M+IsoProp+H]+" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "[M+IsoProp+Na]+" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "[M+C3H9O]+" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "[M+C3H8ONa]+" })
+    ).not.toBeInTheDocument();
+
+    const mPlusLabel = screen.getByRole("checkbox", { name: "[M]+" }).closest("label");
+    expect(mPlusLabel).toHaveAttribute(
+      "title",
+      expect.stringMatching(/permanently charged/i)
+    );
   });
 });
