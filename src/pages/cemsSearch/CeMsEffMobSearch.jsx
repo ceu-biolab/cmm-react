@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import axios from "axios";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup.jsx";
@@ -7,8 +7,12 @@ import TextInput from "../../components/search/TextInput.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { defaultCeMsBuffers, getCeMsBuffers } from "../../utils/cemsBuffers";
+import { toCeMsApiPolarity } from "../../utils/ceMsOptions";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
@@ -16,25 +20,24 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  CEMS_POLARITY_OPTIONS,
+  DEFAULT_CEMS_TOLERANCE,
+  DEFAULT_MZ_TOLERANCE,
+  EFF_MOB_TOLERANCE_MODE_OPTIONS,
   IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
-  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
-  buildGroupedResultsView,
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
+  buildGroupedResultsView,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
-import { parseFlexibleNumber, parseRequiredNumberList } from "../../utils/numberParsing";
-
-const toApiPolarity = (polarity) => {
-  if (polarity === "Inverse") {
-    return "Reverse";
-  }
-
-  return polarity;
-};
+import {
+  parseFlexibleNumber,
+  parseNumberList,
+} from "../../utils/numberParsing";
 
 const formatFeatureNumber = (value, digits = 4) => {
   const parsed = Number(value);
@@ -45,9 +48,9 @@ const CeMsEffMobSearch = () => {
   const createInitialFormState = () => ({
     mzValues: "",
     effectiveMobilities: "",
-    mzTolerance: "",
+    mzTolerance: DEFAULT_MZ_TOLERANCE,
     mzToleranceMode: "PPM",
-    effectiveMobilityTolerance: "",
+    effectiveMobilityTolerance: DEFAULT_CEMS_TOLERANCE,
     effectiveMobilityToleranceMode: "PERCENTAGE",
     bufferCode: "",
     temperature: "",
@@ -59,15 +62,35 @@ const CeMsEffMobSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
+  const [results, setResults] = useState([]);
+  const [submittedAdducts, setSubmittedAdducts] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+  const [bufferOptions, setBufferOptions] = useState(defaultCeMsBuffers);
+  const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       mzValues: ["291.1299", "298.098", "308.094", "316.2488", "55.055"].join(
         "\n"
       ),
       effectiveMobilities: ["1174", "1060", "646", "931", "3192"].join("\n"),
       mzTolerance: "10",
-      mzToleranceMode: "MDA",
+      mzToleranceMode: "PPM",
       effectiveMobilityTolerance: "10",
       effectiveMobilityToleranceMode: "PERCENTAGE",
       bufferCode: "FORMIC_ACID_1M",
@@ -82,17 +105,13 @@ const CeMsEffMobSearch = () => {
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults([]);
+    setSubmittedAdducts([]);
+    setActiveFeatureIndex(0);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
-
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [showResults, setShowResults] = useState(false);
-  const [bufferOptions, setBufferOptions] = useState(defaultCeMsBuffers);
-  const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
-
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
 
   useEffect(() => {
     let mounted = true;
@@ -106,8 +125,9 @@ const CeMsEffMobSearch = () => {
     };
   }, []);
 
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       setFormState((prev) => ({ ...prev, [name]: checked }));
@@ -117,18 +137,89 @@ const CeMsEffMobSearch = () => {
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    const parsedMz = parseNumberList(formState.mzValues);
+    const parsedMob = parseNumberList(formState.effectiveMobilities);
+    const nextErrors = {};
+
+    if (parsedMz.invalids.length) {
+      nextErrors.mzValues = `Invalid m/z entries: ${parsedMz.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedMz.values.length) {
+      nextErrors.mzValues = "Enter at least one experimental m/z value.";
+    } else if (parsedMz.values.some((v) => v <= 0)) {
+      nextErrors.mzValues = "All experimental m/z values must be greater than 0.";
+    }
+
+    if (parsedMob.invalids.length) {
+      nextErrors.effectiveMobilities = `Invalid effective mobility entries: ${parsedMob.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedMob.values.length) {
+      nextErrors.effectiveMobilities =
+        "Enter at least one effective mobility value.";
+    }
+
+    if (
+      !nextErrors.mzValues &&
+      !nextErrors.effectiveMobilities &&
+      parsedMz.values.length !== parsedMob.values.length
+    ) {
+      nextErrors.effectiveMobilities = `Entered ${parsedMob.values.length} mobility values for ${parsedMz.values.length} m/z values — counts must match.`;
+    }
+
+    const mzTolErr = validateToleranceValue(
+      formState.mzTolerance,
+      formState.mzToleranceMode
+    );
+    if (mzTolErr) nextErrors.mzTolerance = mzTolErr;
+
+    const mobTolErr = validateToleranceValue(
+      formState.effectiveMobilityTolerance,
+      formState.effectiveMobilityToleranceMode,
+      { unitOptions: EFF_MOB_TOLERANCE_MODE_OPTIONS }
+    );
+    if (mobTolErr) nextErrors.effectiveMobilityTolerance = mobTolErr;
+
+    if (!formState.bufferCode) {
+      nextErrors.bufferCode = "Select a background electrolyte buffer.";
+    }
+
+    const tempVal = parseFlexibleNumber(formState.temperature);
+    if (tempVal === null || tempVal <= 0) {
+      nextErrors.temperature = "Enter a valid positive temperature (°C).";
+    }
+
+    if (!formState.polarity) {
+      nextErrors.polarity = "Select a separation polarity.";
+    }
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
+      return;
+    }
+
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
 
+    const adductsSnapshot = [...formState.adducts];
     const formattedData = {
-      mzValues: parseRequiredNumberList(formState.mzValues),
-      effectiveMobilities: parseRequiredNumberList(
-        formState.effectiveMobilities
-      ),
+      mzValues: parsedMz.values,
+      effectiveMobilities: parsedMob.values,
       mzTolerance: parseFlexibleNumber(formState.mzTolerance),
       mzToleranceMode: formState.mzToleranceMode,
       effectiveMobilityTolerance: parseFlexibleNumber(
@@ -136,19 +227,15 @@ const CeMsEffMobSearch = () => {
       ),
       effectiveMobilityToleranceMode: formState.effectiveMobilityToleranceMode,
       bufferCode: formState.bufferCode,
-      temperature: formState.temperature
-        ? parseFlexibleNumber(formState.temperature)
-        : null,
-      polarity: toApiPolarity(formState.polarity),
+      temperature: tempVal,
+      polarity: toCeMsApiPolarity(formState.polarity),
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
         formState.deuterium
       ),
       ionizationMode: formState.ionizationMode,
-      adducts: formState.adducts,
+      adducts: adductsSnapshot,
     };
-
-    console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
 
     try {
       const response = await axios.post(
@@ -157,9 +244,7 @@ const CeMsEffMobSearch = () => {
         { headers: { "Content-Type": "application/json" } }
       );
 
-      const rawResults = response.data;
-      console.log(rawResults);
-
+      const rawResults = response.data || {};
       const features =
         rawResults.ceFeatures?.map((item, featureIndex) => {
           const annotationsByAdducts =
@@ -182,11 +267,16 @@ const CeMsEffMobSearch = () => {
         }) || [];
 
       setResults(features);
+      setSubmittedAdducts(adductsSnapshot);
       setActiveFeatureIndex(0);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run CE-MS effective mobility search",
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -194,7 +284,7 @@ const CeMsEffMobSearch = () => {
 
   const activeFeatureView = buildGroupedResultsView(
     results[activeFeatureIndex]?.annotationsByAdducts,
-    formState.adducts,
+    submittedAdducts,
     {
       labelKey: "adduct",
       compoundsKey: "annotations",
@@ -206,7 +296,31 @@ const CeMsEffMobSearch = () => {
     getFeatureCompounds: (feature) =>
       flattenGroupCompounds(feature.annotationsByAdducts, "annotations"),
   });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (feature) =>
+      flattenGroupCompounds(feature.annotationsByAdducts, "annotations"),
+    getFeatureMeta: (feature) => ({
+      experimentalMz: feature.mzValue,
+      experimentalEffMob: feature.effectiveMobility,
+    }),
+  });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
+
+  const featureTabItems = results.map((featureObj, featureIndex) => ({
+    key: `cems-eff-feature-tab-${featureIndex}`,
+    label: `Feature ${featureIndex + 1} | m/z ${formatFeatureNumber(
+      featureObj.mzValue,
+      4
+    )} | μeff ${formatFeatureNumber(
+      featureObj.effectiveMobility,
+      2
+    )} mm²/(kV·min)`,
+    matchCount: flattenGroupCompounds(
+      featureObj.annotationsByAdducts,
+      "annotations"
+    ).length,
+  }));
 
   return (
     <div className="page cemspage">
@@ -221,16 +335,28 @@ const CeMsEffMobSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-ce-ms-search">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Experimental m/z Values"
               name="mzValues"
               value={formState.mzValues}
               onChange={handleChange}
+              required
+              error={fieldErrors.mzValues}
+            />
+
+            <TextBoxInput
+              label="Effective Mobilities (mm² / (kV·min))"
+              name="effectiveMobilities"
+              value={formState.effectiveMobilities}
+              onChange={handleChange}
+              required
+              error={fieldErrors.effectiveMobilities}
+              helperText="Enter values in mm² / (kV·min) (e.g. 646 to 3192), not SI m²/(V·s)."
             />
 
             <ToleranceRadio
@@ -241,14 +367,20 @@ const CeMsEffMobSearch = () => {
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="mzTolerance"
               modeName="mzToleranceMode"
-              className="mz-tolerance-radio-cems"
+              required
+              error={fieldErrors.mzTolerance}
             />
 
-            <TextBoxInput
-              label="Effective Mobilities"
-              name="effectiveMobilities"
-              value={formState.effectiveMobilities}
+            <ToleranceRadio
+              label="Effective Mobility Tolerance"
+              toleranceValue={formState.effectiveMobilityTolerance}
+              mzToleranceMode={formState.effectiveMobilityToleranceMode}
               onChange={handleChange}
+              unitOptions={EFF_MOB_TOLERANCE_MODE_OPTIONS}
+              inputName="effectiveMobilityTolerance"
+              modeName="effectiveMobilityToleranceMode"
+              required
+              error={fieldErrors.effectiveMobilityTolerance}
             />
 
             <GroupRadio
@@ -257,7 +389,6 @@ const CeMsEffMobSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="formula-type-radio-cems"
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -277,32 +408,18 @@ const CeMsEffMobSearch = () => {
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
+              required
+              error={fieldErrors.bufferCode}
             />
 
             <GroupRadio
               label="Polarity"
               name="polarity"
               value={formState.polarity}
-              options={["Direct", "Inverse"]}
+              options={CEMS_POLARITY_OPTIONS}
               onChange={handleChange}
-            />
-
-            <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={IONIZATION_MODE_OPTIONS}
-              onChange={handleChange}
-              className="ionization-mode-cems"
-            />
-
-            <AdductsCheckboxes
-              label="Adducts"
-              selectedAdducts={formState.adducts}
-              onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionizationMode}
-              name="adducts"
-              className="adducts-checkboxes-cems"
+              required
+              error={fieldErrors.polarity}
             />
 
             <TextInput
@@ -312,41 +429,48 @@ const CeMsEffMobSearch = () => {
               value={formState.temperature}
               onChange={handleChange}
               placeholder="e.g. 20"
+              required
+              error={fieldErrors.temperature}
             />
 
-            <ToleranceRadio
-              label="Effective Mobility Tolerance"
-              toleranceValue={formState.effectiveMobilityTolerance}
-              mzToleranceMode={formState.effectiveMobilityToleranceMode}
+            <GroupRadio
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
-              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
-              inputName="effectiveMobilityTolerance"
-              modeName="effectiveMobilityToleranceMode"
-              className="tolerance-radio-cems"
+            />
+
+            <AdductsCheckboxes
+              label="Adducts"
+              selectedAdducts={formState.adducts}
+              onSelectionChange={handleAdductsChange}
+              ionizationMode={formState.ionizationMode}
+              name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
+
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
               Submit
             </button>
-          </div>
-        </form>
-
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -354,34 +478,24 @@ const CeMsEffMobSearch = () => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename="cems_effmob_all_features_export.csv"
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((featureObj, featureIndex) => (
-                    <button
-                      key={`cems-eff-feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      Feature {featureIndex + 1} | m/z{" "}
-                      {formatFeatureNumber(featureObj.mzValue, 4)} | Eff.
-                      Mobility {formatFeatureNumber(featureObj.effectiveMobility, 2)}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adducts.length}
+                    totalAdductCount={submittedAdducts.length}
                     filename={`cems_effmob_feature_${
                       activeFeatureIndex + 1
                     }_export.csv`}
@@ -395,7 +509,8 @@ const CeMsEffMobSearch = () => {
 
                   {activeFeatureView.displayGroups.map((group) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
                       tableProps={{

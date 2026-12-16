@@ -8,7 +8,10 @@ import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import TextInput from "../../components/search/TextInput.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { defaultCeMsBuffers, getCeMsBuffers } from "../../utils/cemsBuffers";
 import {
   getCeMsAllCompoundNames,
@@ -24,11 +27,15 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  CEMS_POLARITY_OPTIONS,
+  DEFAULT_CEMS_TOLERANCE,
+  DEFAULT_MZ_TOLERANCE,
   IONIZATION_MODE_OPTIONS,
   MZ_TOLERANCE_MODE_OPTIONS,
-  RELATIVE_TOLERANCE_MODE_OPTIONS,
+  RMT_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
   buildGroupedResultsView,
   countMatchedGroups,
@@ -36,7 +43,7 @@ import {
 } from "../../utils/resultsSummary";
 import {
   parseFlexibleNumber,
-  parseRequiredNumberList,
+  parseNumberList,
 } from "../../utils/numberParsing";
 
 const DEMO_ADDUCTS = [
@@ -53,12 +60,14 @@ const formatFeatureNumber = (value, digits = 4) => {
   return Number.isFinite(parsed) ? parsed.toFixed(digits) : "N/A";
 };
 
+const normalizeTextKey = (value) => String(value ?? "").trim().toLowerCase();
+
 const createInitialFormState = (markerCount) => ({
   mzValues: "",
   relativeMigrationTimes: "",
-  mzTolerance: "",
+  mzTolerance: DEFAULT_MZ_TOLERANCE,
   mzToleranceMode: "PPM",
-  rmtTolerance: "",
+  rmtTolerance: DEFAULT_CEMS_TOLERANCE,
   rmtToleranceMode: "PERCENTAGE",
   bufferCode: "",
   temperature: "",
@@ -129,19 +138,40 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     createInitialFormState(markerCount)
   );
   const [results, setResults] = useState([]);
+  const [submittedAdducts, setSubmittedAdducts] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [bufferOptions, setBufferOptions] = useState(defaultCeMsBuffers);
   const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
   const [ceMsOptions, setCeMsOptions] = useState(null);
   const [ceMsOptionsError, setCeMsOptionsError] = useState(false);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState(createDemoFormState(markerCount));
   };
 
   const clearInput = () => {
     setFormState(createInitialFormState(markerCount));
+    setResults([]);
+    setSubmittedAdducts([]);
+    setActiveFeatureIndex(0);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
 
   useEffect(() => {
@@ -177,6 +207,7 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
   const handleChange = (event) => {
     const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       setFormState((prev) => ({ ...prev, [name]: checked }));
@@ -187,10 +218,11 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const buildPayload = (mzValues, rmtValues) => {
+  const buildPayload = (mzValues, rmtValues, adductsSnapshot, tempVal) => {
     const payload = {
       mzValues,
       mzTolerance: parseFlexibleNumber(formState.mzTolerance),
@@ -199,74 +231,171 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
       rmtTolerance: parseFlexibleNumber(formState.rmtTolerance),
       rmtToleranceMode: formState.rmtToleranceMode,
       bufferCode: formState.bufferCode,
-      temperature: formState.temperature
-        ? parseFlexibleNumber(formState.temperature)
-        : null,
+      temperature: tempVal,
       polarity: toCeMsApiPolarity(formState.polarity),
-      rmtReference: formState.rmtReference,
+      rmtReference: formState.rmtReference.trim(),
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
         formState.deuterium
       ),
       ionizationMode: formState.ionizationMode,
-      adducts: formState.adducts,
+      adducts: adductsSnapshot,
     };
 
     if (markerCount === 1) {
       return {
         ...payload,
-        marker: formState.marker,
-        markerTime: formState.markerTime
-          ? parseFlexibleNumber(formState.markerTime)
-          : null,
-        capillaryLength: formState.capillaryLength
-          ? parseFlexibleNumber(formState.capillaryLength)
-          : null,
-        capillaryVoltage: formState.capillaryVoltage
-          ? parseFlexibleNumber(formState.capillaryVoltage)
-          : null,
+        marker: formState.marker.trim(),
+        markerTime: parseFlexibleNumber(formState.markerTime),
+        capillaryLength: parseFlexibleNumber(formState.capillaryLength),
+        capillaryVoltage: parseFlexibleNumber(formState.capillaryVoltage),
       };
     }
 
     return {
       ...payload,
-      marker1: formState.marker1,
-      marker1Time: formState.marker1Time
-        ? parseFlexibleNumber(formState.marker1Time)
-        : null,
-      marker2: formState.marker2,
-      marker2Time: formState.marker2Time
-        ? parseFlexibleNumber(formState.marker2Time)
-        : null,
+      marker1: formState.marker1.trim(),
+      marker1Time: parseFlexibleNumber(formState.marker1Time),
+      marker2: formState.marker2.trim(),
+      marker2Time: parseFlexibleNumber(formState.marker2Time),
     };
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    const mzValues = parseRequiredNumberList(formState.mzValues);
-    const rmtValues = parseRequiredNumberList(formState.relativeMigrationTimes);
+    const parsedMz = parseNumberList(formState.mzValues);
+    const parsedRmt = parseNumberList(formState.relativeMigrationTimes);
+    const nextErrors = {};
 
-    if (!mzValues.length || !rmtValues.length) {
-      alert("Experimental m/z values and RMT values are required.");
+    if (parsedMz.invalids.length) {
+      nextErrors.mzValues = `Invalid m/z entries: ${parsedMz.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedMz.values.length) {
+      nextErrors.mzValues = "Enter at least one experimental m/z value.";
+    } else if (parsedMz.values.some((v) => v <= 0)) {
+      nextErrors.mzValues = "All experimental m/z values must be greater than 0.";
+    }
+
+    if (parsedRmt.invalids.length) {
+      nextErrors.relativeMigrationTimes = `Invalid RMT entries: ${parsedRmt.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedRmt.values.length) {
+      nextErrors.relativeMigrationTimes =
+        "Enter at least one relative migration time (RMT).";
+    } else if (parsedRmt.values.some((v) => v <= 0)) {
+      nextErrors.relativeMigrationTimes =
+        "All RMT values must be greater than 0.";
+    }
+
+    if (
+      !nextErrors.mzValues &&
+      !nextErrors.relativeMigrationTimes &&
+      parsedMz.values.length !== parsedRmt.values.length
+    ) {
+      nextErrors.relativeMigrationTimes = `Entered ${parsedRmt.values.length} RMT values for ${parsedMz.values.length} m/z values — counts must match.`;
+    }
+
+    const mzTolErr = validateToleranceValue(
+      formState.mzTolerance,
+      formState.mzToleranceMode
+    );
+    if (mzTolErr) nextErrors.mzTolerance = mzTolErr;
+
+    const rmtTolErr = validateToleranceValue(
+      formState.rmtTolerance,
+      formState.rmtToleranceMode,
+      { unitOptions: RMT_TOLERANCE_MODE_OPTIONS }
+    );
+    if (rmtTolErr) nextErrors.rmtTolerance = rmtTolErr;
+
+    if (!formState.bufferCode) {
+      nextErrors.bufferCode = "Select a background electrolyte buffer.";
+    }
+
+    const tempVal = parseFlexibleNumber(formState.temperature);
+    if (tempVal === null || tempVal <= 0) {
+      nextErrors.temperature = "Enter a valid positive temperature (°C).";
+    }
+
+    if (!formState.polarity) {
+      nextErrors.polarity = "Select a separation polarity.";
+    }
+
+    if (!formState.rmtReference.trim()) {
+      nextErrors.rmtReference = "Select an RMT reference compound.";
+    }
+
+    if (markerCount === 1) {
+      if (!formState.marker.trim()) {
+        nextErrors.marker = "Select a marker compound.";
+      }
+      const markerTimeVal = parseFlexibleNumber(formState.markerTime);
+      if (markerTimeVal === null || markerTimeVal <= 0) {
+        nextErrors.markerTime = "Enter a valid positive marker time (min).";
+      }
+      const capLenVal = parseFlexibleNumber(formState.capillaryLength);
+      if (capLenVal === null || capLenVal <= 0) {
+        nextErrors.capillaryLength =
+          "Enter a valid positive capillary length (mm).";
+      }
+      const capVoltVal = parseFlexibleNumber(formState.capillaryVoltage);
+      if (capVoltVal === null || capVoltVal <= 0) {
+        nextErrors.capillaryVoltage =
+          "Enter a valid positive capillary voltage (kV).";
+      }
+    } else {
+      if (!formState.marker1.trim()) {
+        nextErrors.marker1 = "Select Marker 1.";
+      }
+      if (!formState.marker2.trim()) {
+        nextErrors.marker2 = "Select Marker 2.";
+      } else if (
+        formState.marker1.trim() &&
+        normalizeTextKey(formState.marker1) ===
+          normalizeTextKey(formState.marker2)
+      ) {
+        nextErrors.marker2 = "Marker 1 and Marker 2 must be different compounds.";
+      }
+      const m1Time = parseFlexibleNumber(formState.marker1Time);
+      if (m1Time === null || m1Time <= 0) {
+        nextErrors.marker1Time = "Enter a valid positive Marker 1 time (min).";
+      }
+      const m2Time = parseFlexibleNumber(formState.marker2Time);
+      if (m2Time === null || m2Time <= 0) {
+        nextErrors.marker2Time = "Enter a valid positive Marker 2 time (min).";
+      } else if (m1Time !== null && m1Time === m2Time) {
+        nextErrors.marker2Time = "Marker 1 and Marker 2 times must differ.";
+      }
+    }
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
-    if (mzValues.length !== rmtValues.length) {
-      alert("Experimental m/z values and RMT values must have the same length.");
-      return;
-    }
-
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
+
+    const adductsSnapshot = [...formState.adducts];
 
     try {
       const response = await axios.post(
         `${import.meta.env.VITE_API_URL}${pageCopy.endpoint}`,
-        buildPayload(mzValues, rmtValues),
+        buildPayload(parsedMz.values, parsedRmt.values, adductsSnapshot, tempVal),
         { headers: { "Content-Type": "application/json" } }
       );
 
-      const rawResults = response.data;
+      const rawResults = response.data || {};
       const features =
         rawResults.ceFeatures?.map((item, featureIndex) => {
           const annotationsByAdducts =
@@ -283,17 +412,22 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
           return {
             feature: item.feature,
-            submittedRmt: rmtValues[featureIndex] ?? null,
+            submittedRmt: parsedRmt.values[featureIndex] ?? null,
             annotationsByAdducts,
           };
         }) || [];
 
       setResults(features);
+      setSubmittedAdducts(adductsSnapshot);
       setActiveFeatureIndex(0);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: `run ${pageCopy.title}`,
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -336,7 +470,9 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
       return;
     }
 
-    const availableMarkerLookup = new Set(availableMarkerCompounds);
+    const availableMarkerLookup = new Set(
+      availableMarkerCompounds.map(normalizeTextKey)
+    );
 
     setFormState((prev) => {
       const nextState = { ...prev };
@@ -344,23 +480,32 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
       if (
         nextState.rmtReference &&
-        !availableMarkerLookup.has(nextState.rmtReference)
+        !availableMarkerLookup.has(normalizeTextKey(nextState.rmtReference))
       ) {
         nextState.rmtReference = "";
         changed = true;
       }
 
-      if (nextState.marker && !availableMarkerLookup.has(nextState.marker)) {
+      if (
+        nextState.marker &&
+        !availableMarkerLookup.has(normalizeTextKey(nextState.marker))
+      ) {
         nextState.marker = "";
         changed = true;
       }
 
-      if (nextState.marker1 && !availableMarkerLookup.has(nextState.marker1)) {
+      if (
+        nextState.marker1 &&
+        !availableMarkerLookup.has(normalizeTextKey(nextState.marker1))
+      ) {
         nextState.marker1 = "";
         changed = true;
       }
 
-      if (nextState.marker2 && !availableMarkerLookup.has(nextState.marker2)) {
+      if (
+        nextState.marker2 &&
+        !availableMarkerLookup.has(normalizeTextKey(nextState.marker2))
+      ) {
         nextState.marker2 = "";
         changed = true;
       }
@@ -371,7 +516,7 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
   const activeFeatureView = buildGroupedResultsView(
     results[activeFeatureIndex]?.annotationsByAdducts,
-    formState.adducts,
+    submittedAdducts,
     {
       labelKey: "adduct",
       compoundsKey: "annotations",
@@ -383,7 +528,33 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
     getFeatureCompounds: (feature) =>
       flattenGroupCompounds(feature.annotationsByAdducts, "annotations"),
   });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (feature) =>
+      flattenGroupCompounds(feature.annotationsByAdducts, "annotations"),
+    getFeatureMeta: (feature) => ({
+      experimentalMz: feature.feature?.mzValue,
+      experimentalRmt:
+        feature.feature?.relativeMigrationTime ?? feature.submittedRmt,
+      experimentalEffMob: feature.feature?.effectiveMobility,
+    }),
+  });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
+
+  const featureTabItems = results.map((featureObj, featureIndex) => ({
+    key: `${pageCopy.tabKey}-feature-tab-${featureIndex}`,
+    label: `Feature ${featureIndex + 1} | m/z ${formatFeatureNumber(
+      featureObj.feature?.mzValue,
+      4
+    )} | RMT ${formatFeatureNumber(
+      featureObj.feature?.relativeMigrationTime ?? featureObj.submittedRmt,
+      3
+    )}`,
+    matchCount: flattenGroupCompounds(
+      featureObj.annotationsByAdducts,
+      "annotations"
+    ).length,
+  }));
 
   const renderReferenceSelector = () =>
     ceMsOptions && allMarkerCompounds.length && !ceMsOptionsError ? (
@@ -395,6 +566,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
         options={allMarkerCompounds}
         availableOptions={availableMarkerCompounds}
         searchPlaceholder="Search reference compounds"
+        required
+        error={fieldErrors.rmtReference}
       />
     ) : (
       <TextInput
@@ -403,6 +576,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
         value={formState.rmtReference}
         onChange={handleChange}
         placeholder="e.g. L-Methionine sulfone"
+        required
+        error={fieldErrors.rmtReference}
       />
     );
 
@@ -416,6 +591,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
         options={allMarkerCompounds}
         availableOptions={availableMarkerCompounds}
         searchPlaceholder="Search marker compounds"
+        required
+        error={fieldErrors[name]}
       />
     ) : (
       <TextInput
@@ -424,6 +601,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
         value={formState[name]}
         onChange={handleChange}
         placeholder={placeholder}
+        required
+        error={fieldErrors[name]}
       />
     );
 
@@ -440,36 +619,39 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-ce-ms-markers">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Experimental m/z Values"
               name="mzValues"
               value={formState.mzValues}
               onChange={handleChange}
-              className="masses-text-im-ms"
+              required
+              error={fieldErrors.mzValues}
             />
 
             <TextBoxInput
-              label="Relative Migration Times"
+              label="Relative Migration Times (RMT)"
               name="relativeMigrationTimes"
               value={formState.relativeMigrationTimes}
               onChange={handleChange}
-              className="ccs-values-im-ms"
+              required
+              error={fieldErrors.relativeMigrationTimes}
             />
 
             <ToleranceRadio
-              label="Tolerance"
+              label="m/z Tolerance"
               toleranceValue={formState.mzTolerance}
               mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="mzTolerance"
               modeName="mzToleranceMode"
-              className="tolerance-im-ms"
+              required
+              error={fieldErrors.mzTolerance}
             />
 
             <ToleranceRadio
@@ -477,10 +659,11 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               toleranceValue={formState.rmtTolerance}
               mzToleranceMode={formState.rmtToleranceMode}
               onChange={handleChange}
-              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              unitOptions={RMT_TOLERANCE_MODE_OPTIONS}
               inputName="rmtTolerance"
               modeName="rmtToleranceMode"
-              className="ccs-tolerance-im-ms"
+              required
+              error={fieldErrors.rmtTolerance}
             />
 
             <GroupRadio
@@ -489,7 +672,6 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chem-alph-im-ms"
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -509,33 +691,18 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               options={bufferOptions}
               onChange={handleChange}
               className="buffer-group-cems"
+              required
+              error={fieldErrors.bufferCode}
             />
 
             <GroupRadio
               label="Polarity"
               name="polarity"
               value={formState.polarity}
-              options={["Direct", "Inverse"]}
+              options={CEMS_POLARITY_OPTIONS}
               onChange={handleChange}
-              className="polarity-group-im-ms"
-            />
-
-            <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={IONIZATION_MODE_OPTIONS}
-              onChange={handleChange}
-              className="ion-mode-group-im-ms"
-            />
-
-            <AdductsCheckboxes
-              label="Adducts"
-              selectedAdducts={formState.adducts}
-              onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionizationMode}
-              name="adducts"
-              className="adducts-im-ms"
+              required
+              error={fieldErrors.polarity}
             />
 
             <TextInput
@@ -545,7 +712,26 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               value={formState.temperature}
               onChange={handleChange}
               placeholder="e.g. 20"
-              className="temperature-input-im-ms"
+              required
+              error={fieldErrors.temperature}
+            />
+
+            <GroupRadio
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
+              onChange={handleChange}
+            />
+
+            <AdductsCheckboxes
+              label="Adducts"
+              selectedAdducts={formState.adducts}
+              onSelectionChange={handleAdductsChange}
+              ionizationMode={formState.ionizationMode}
+              name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
 
             {renderReferenceSelector()}
@@ -565,6 +751,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                   value={formState.markerTime}
                   onChange={handleChange}
                   placeholder="e.g. 14.24"
+                  required
+                  error={fieldErrors.markerTime}
                 />
 
                 <TextInput
@@ -574,6 +762,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                   value={formState.capillaryLength}
                   onChange={handleChange}
                   placeholder="e.g. 1000"
+                  required
+                  error={fieldErrors.capillaryLength}
                 />
 
                 <TextInput
@@ -583,6 +773,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                   value={formState.capillaryVoltage}
                   onChange={handleChange}
                   placeholder="e.g. 30"
+                  required
+                  error={fieldErrors.capillaryVoltage}
                 />
               </>
             ) : (
@@ -600,6 +792,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                   value={formState.marker1Time}
                   onChange={handleChange}
                   placeholder="e.g. 14.24"
+                  required
+                  error={fieldErrors.marker1Time}
                 />
 
                 {renderMarkerSelector(
@@ -615,31 +809,32 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                   value={formState.marker2Time}
                   onChange={handleChange}
                   placeholder="e.g. 25.29"
+                  required
+                  error={fieldErrors.marker2Time}
                 />
               </>
             )}
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -647,39 +842,24 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename={pageCopy.allFeaturesFilename}
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((featureObj, featureIndex) => (
-                    <button
-                      key={`${pageCopy.tabKey}-feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      Feature {featureIndex + 1} | m/z{" "}
-                      {formatFeatureNumber(featureObj.feature?.mzValue, 4)} |
-                      RMT{" "}
-                      {formatFeatureNumber(
-                        featureObj.feature?.relativeMigrationTime ??
-                          featureObj.submittedRmt,
-                        3
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adducts.length}
+                    totalAdductCount={submittedAdducts.length}
                     filename={`${pageCopy.featureFilenamePrefix}_${
                       activeFeatureIndex + 1
                     }_export.csv`}
@@ -693,7 +873,8 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
 
                   {activeFeatureView.displayGroups.map((group) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
                       tableProps={{
@@ -705,7 +886,7 @@ const CeMsRmtMarkerSearch = ({ markerCount }) => {
                             digits: 4,
                           },
                           {
-                            header: "Absolute MT",
+                            header: "Absolute MT (min)",
                             key: "absoluteMt",
                             type: "number",
                             digits: 4,

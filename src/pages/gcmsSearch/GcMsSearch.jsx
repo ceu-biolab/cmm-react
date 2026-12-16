@@ -1,14 +1,15 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import TextInput from "../../components/search/TextInput";
 import TextBoxInput from "../../components/search/TextBoxInput";
 import GroupRadio from "../../components/search/GroupRadio";
 import ToleranceRadio from "../../components/search/ToleranceRadio";
-import { ToastContainer, toast } from "react-toastify";
 import MirroredSpectrum from "../../components/search/MirroredSpectrum";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup";
 import ResultsSummary from "../../components/search/ResultsSummary";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import { singleGroupResultMap } from "../../utils/resultsSummary";
 import {
@@ -17,8 +18,10 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  DEFAULT_GCMS_FRAGMENT_MZ_TOLERANCE,
+  DEFAULT_RI_TOLERANCE,
   GCMS_MZ_TOLERANCE_MODE_OPTIONS,
-  RELATIVE_TOLERANCE_MODE_OPTIONS,
+  RI_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
   parseFlexibleNumber,
@@ -44,6 +47,11 @@ const GCMS_MAX_MZ_TOLERANCE = {
   mda: 500,
 };
 
+const FIELD_KEY_MAP = {
+  gcmsSpectrumExperimental: "spectrum",
+  "gcmsSpectrumExperimental.peaks": "spectrum",
+};
+
 const toSpectrumPeaks = (spectrum = []) =>
   Array.isArray(spectrum)
     ? spectrum.map(({ mz, mzValue, intensity }) => ({
@@ -56,17 +64,35 @@ const getGcmsResultSource = (rawResults) => {
   if (Array.isArray(rawResults?.gcmsFeatures)) {
     return rawResults.gcmsFeatures[0] || {};
   }
-
   return rawResults || {};
+};
+
+const selectWinningLibrarySpectrum = (annotation) => {
+  const spectra = annotation?.gcmsCompound?.gcmsspectrum;
+  if (!Array.isArray(spectra) || !spectra.length) {
+    return null;
+  }
+
+  const matchedId = annotation?.matchedSpectrumId;
+  if (matchedId !== null && matchedId !== undefined) {
+    const matched = spectra.find(
+      (entry) => Number(entry?.spectrumId) === Number(matchedId)
+    );
+    if (matched) {
+      return matched;
+    }
+  }
+
+  return spectra[0];
 };
 
 const GcMsSearch = () => {
   const createInitialFormState = () => ({
     spectrum: "",
     retentionIndex: "",
-    retentionIndexTolerance: "",
+    retentionIndexTolerance: DEFAULT_RI_TOLERANCE,
     riToleranceMode: "PERCENTAGE",
-    mzTolerance: "100",
+    mzTolerance: DEFAULT_GCMS_FRAGMENT_MZ_TOLERANCE,
     mzToleranceMode: "MDA",
     derivatizationMethod: "",
     columnType: "",
@@ -77,13 +103,30 @@ const GcMsSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState(null);
+  const [submittedMatchTol, setSubmittedMatchTol] = useState({
+    mzTolerance: 100,
+    mzToleranceMode: "MDA",
+  });
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [selectedMatchKey, setSelectedMatchKey] = useState(null);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       spectrum: serializePeakListForInput([
         { mz: 115.0376, intensity: 100.0 },
@@ -122,14 +165,16 @@ const GcMsSearch = () => {
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults(null);
+    setShowResults(false);
+    setSelectedMatchKey(null);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     setFormState((prev) => ({
       ...prev,
@@ -137,17 +182,51 @@ const GcMsSearch = () => {
     }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
 
     const { peaks, invalids } = parsePeakList(formState.spectrum);
+    const nextErrors = {};
 
     if (invalids.length) {
-      toast.dismiss();
-      toast.error(
-        "Spectrum must use m/z:intensity peaks separated by new lines or semicolons."
-      );
-      return;
+      nextErrors.spectrum =
+        "Spectrum must use m/z:intensity peaks separated by new lines or semicolons.";
+    } else if (!peaks.length) {
+      nextErrors.spectrum = "Enter at least one m/z:intensity peak.";
+    }
+
+    const riVal = parseFlexibleNumber(formState.retentionIndex);
+    if (riVal === null || riVal <= 0) {
+      nextErrors.retentionIndex = "Enter a valid positive retention index.";
+    }
+
+    const riTolErr = validateToleranceValue(
+      formState.retentionIndexTolerance,
+      formState.riToleranceMode,
+      { unitOptions: RI_TOLERANCE_MODE_OPTIONS }
+    );
+    if (riTolErr) {
+      nextErrors.retentionIndexTolerance = riTolErr;
+    }
+
+    const mzTolErr = validateToleranceValue(
+      formState.mzTolerance,
+      formState.mzToleranceMode,
+      {
+        maxByMode: GCMS_MAX_MZ_TOLERANCE,
+        unitOptions: GCMS_MZ_TOLERANCE_MODE_OPTIONS,
+      }
+    );
+    if (mzTolErr) {
+      nextErrors.mzTolerance = mzTolErr;
+    }
+
+    if (!formState.derivatizationMethod) {
+      nextErrors.derivatizationMethod = "Select a derivatization method.";
+    }
+
+    if (!formState.columnType) {
+      nextErrors.columnType = "Select a GC column type.";
     }
 
     const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
@@ -155,9 +234,8 @@ const GcMsSearch = () => {
       formState.scoreThreshold !== "" &&
       (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
     ) {
-      toast.dismiss();
-      toast.error("Score threshold must be a number between 0 and 1.");
-      return;
+      nextErrors.scoreThreshold =
+        "Score threshold must be a number between 0 and 1.";
     }
 
     const minMatchedPeaks = parseOptionalFlexibleNumber(
@@ -169,11 +247,19 @@ const GcMsSearch = () => {
         !Number.isInteger(minMatchedPeaks) ||
         minMatchedPeaks < 1)
     ) {
-      toast.dismiss();
-      toast.error("Minimum matched peaks must be an integer greater than or equal to 1.");
+      nextErrors.minMatchedPeaks =
+        "Minimum matched peaks must be an integer greater than or equal to 1.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
 
     const spectrumPeaks = peaks.map((peak) => ({
@@ -181,15 +267,18 @@ const GcMsSearch = () => {
       intensity: peak.intensity,
     }));
 
+    const mzTolSnapshot = parseFlexibleNumber(formState.mzTolerance);
+    const mzTolModeSnapshot = formState.mzToleranceMode;
+
     const formattedData = {
       gcmsSpectrumExperimental: { peaks: spectrumPeaks },
-      retentionIndex: parseFlexibleNumber(formState.retentionIndex),
+      retentionIndex: riVal,
       retentionIndexTolerance: parseFlexibleNumber(
         formState.retentionIndexTolerance
       ),
       riToleranceMode: formState.riToleranceMode,
-      mzTolerance: parseFlexibleNumber(formState.mzTolerance),
-      mzToleranceMode: formState.mzToleranceMode,
+      mzTolerance: mzTolSnapshot,
+      mzToleranceMode: mzTolModeSnapshot,
       derivatizationMethod: formState.derivatizationMethod,
       columnType: formState.columnType,
       formulaType: toDeuteriumAwareAlphabet(
@@ -201,8 +290,6 @@ const GcMsSearch = () => {
       ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
     };
 
-    console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
-
     try {
       const response = await axios.post(
         `${import.meta.env.VITE_API_URL}gcms-search`,
@@ -210,22 +297,20 @@ const GcMsSearch = () => {
         { headers: { "Content-Type": "application/json" } }
       );
 
-      const rawResults = response.data;
-      console.log("Raw results:", rawResults);
-
-      toast.dismiss();
-      toast.success("Form submitted successfully!", {
-        autoClose: 2000,
-        closeOnClick: true,
-        draggable: true,
-        position: "middle-left",
+      setResults(response.data);
+      setSubmittedMatchTol({
+        mzTolerance: mzTolSnapshot,
+        mzToleranceMode: mzTolModeSnapshot,
       });
-      setResults(rawResults);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      toast.dismiss();
-      toast.error(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run GC-MS search",
+        fieldKeyMap: FIELD_KEY_MAP,
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -246,9 +331,9 @@ const GcMsSearch = () => {
           (left.gcmsCosineScore ?? -Infinity)
       )
       .map((annotation, annotationIndex) => {
-        const firstLibrarySpectrum = annotation?.gcmsCompound?.gcmsspectrum?.[0];
+        const winningSpectrum = selectWinningLibrarySpectrum(annotation);
         const compoundPeaks = toSpectrumPeaks(
-          firstLibrarySpectrum?.peaks ?? firstLibrarySpectrum?.spectrum
+          winningSpectrum?.peaks ?? winningSpectrum?.spectrum
         );
 
         return {
@@ -331,26 +416,31 @@ const GcMsSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-search-flow">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
-              label="Spectrum"
+              label="Experimental Spectrum (m/z:intensity)"
               name="spectrum"
               value={formState.spectrum}
               onChange={handleChange}
               validationMode="spectrum"
+              required
+              error={fieldErrors.spectrum}
+              helperText="One m/z:intensity peak per line or separated by semicolons."
             />
 
             <TextInput
-              label="Retention Index"
+              label="Retention Index (RI)"
               name="retentionIndex"
               value={formState.retentionIndex}
               onChange={handleChange}
-              placeholder="Enter RI"
+              placeholder="e.g. 1500"
               type="number"
+              required
+              error={fieldErrors.retentionIndex}
             />
 
             <ToleranceRadio
@@ -358,9 +448,11 @@ const GcMsSearch = () => {
               toleranceValue={formState.retentionIndexTolerance}
               mzToleranceMode={formState.riToleranceMode}
               onChange={handleChange}
-              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              unitOptions={RI_TOLERANCE_MODE_OPTIONS}
               inputName="retentionIndexTolerance"
               modeName="riToleranceMode"
+              required
+              error={fieldErrors.retentionIndexTolerance}
             />
 
             <ToleranceRadio
@@ -372,6 +464,8 @@ const GcMsSearch = () => {
               inputName="mzTolerance"
               modeName="mzToleranceMode"
               maxByMode={GCMS_MAX_MZ_TOLERANCE}
+              required
+              error={fieldErrors.mzTolerance}
             />
 
             <GroupRadio
@@ -380,6 +474,8 @@ const GcMsSearch = () => {
               value={formState.derivatizationMethod}
               options={DERIVATIZATION_OPTIONS}
               onChange={handleChange}
+              required
+              error={fieldErrors.derivatizationMethod}
             />
 
             <GroupRadio
@@ -388,6 +484,8 @@ const GcMsSearch = () => {
               value={formState.columnType}
               options={COLUMN_TYPE_OPTIONS}
               onChange={handleChange}
+              required
+              error={fieldErrors.columnType}
             />
 
             <GroupRadio
@@ -396,6 +494,7 @@ const GcMsSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -415,6 +514,7 @@ const GcMsSearch = () => {
               onChange={handleChange}
               placeholder="0.3"
               type="number"
+              error={fieldErrors.scoreThreshold}
             />
 
             <TextInput
@@ -424,29 +524,29 @@ const GcMsSearch = () => {
               onChange={handleChange}
               placeholder="1"
               type="number"
+              error={fieldErrors.minMatchedPeaks}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
-        <ToastContainer limit={1} />
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         <div className="results-div">
           {showResults && selectedComparison && (
@@ -460,6 +560,8 @@ const GcMsSearch = () => {
               }
               experimentalPeaks={selectedComparison.experimentalPeaks}
               compoundPeaks={selectedComparison.compoundPeaks}
+              mzTolerance={submittedMatchTol.mzTolerance}
+              mzToleranceMode={submittedMatchTol.mzToleranceMode}
               selectorOptions={comparisonOptions.map((option) => ({
                 value: option.key,
                 label: option.label,
@@ -473,15 +575,18 @@ const GcMsSearch = () => {
           )}
 
           {showResults && hasGcmsCompounds && (
-            <p className="compare-hint">Click row to compare spectra.</p>
+            <p className="compare-hint">
+              Click any table row to compare experimental and matched library EI
+              spectra above.
+            </p>
           )}
 
           {showResults && (
             <>
               <ResultsSummary
                 results={summaryResults}
-                matchedAdductCount={hasGcmsCompounds ? 1 : 0}
-                totalAdductCount={1}
+                compact
+                hideProgressStat
                 progressLabel="GC-MS matches"
                 filename="gcms_export.csv"
                 hiddenExportKeys={["score", "massErrorPpm"]}
@@ -489,11 +594,17 @@ const GcMsSearch = () => {
 
               {hasGcmsCompounds ? (
                 <ResultsDropdownGroup
+                  key={`gcms-${searchRunId}`}
+                  resetKey={searchRunId}
                   adduct="GC-MS matches"
                   compounds={gcmsCompounds}
                   defaultOpen
                   tableProps={{
                     hiddenColumns: ["score", "massErrorPpm"],
+                    forceColumns: ["dbRI", "riError", "riErrorPct"],
+                    columnTooltipOverrides: {
+                      mass: "Neutral monoisotopic mass of the native (underivatized) database metabolite in Daltons.",
+                    },
                     selectedRowId: selectedMatchKey,
                     getRowId: (compound) => compound.comparisonKey,
                     isRowSelectable: (compound) =>

@@ -101,10 +101,17 @@ describe("MsMsSearch", () => {
     const groupButton = await screen.findByRole("button", {
       name: /\[M\+H\]\+ \(1 compound\)/i,
     });
-    await user.click(groupButton);
+    expect(groupButton).toHaveAttribute("aria-expanded", "true");
     expect(
       screen.getByRole("columnheader", { name: "Matched Peaks" })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Modified Cosine Score" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Precursor m/z Error (ppm)" })
+    ).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "5" })).toBeInTheDocument();
+    expect(screen.getByText(/Collision Energy \(CID\)/i)).toBeInTheDocument();
   });
 });

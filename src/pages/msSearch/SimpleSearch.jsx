@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import axios from "axios";
 import TextInput from "../../components/search/TextInput";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes";
@@ -6,9 +6,10 @@ import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes";
 import GroupRadio from "../../components/search/GroupRadio";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup";
 import ToleranceRadio from "../../components/search/ToleranceRadio";
-import { ToastContainer, toast } from "react-toastify";
-import { formatApiError } from "../../utils/apiError";
 import ResultsSummary from "../../components/search/ResultsSummary";
+import FormErrorBanner from "../../components/search/FormErrorBanner";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
   buildGroupedResultsView,
@@ -24,16 +25,22 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  DEFAULT_MZ_TOLERANCE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
 } from "../../utils/searchOptions";
 import { parseFlexibleNumber } from "../../utils/numberParsing";
 
+const FIELD_KEY_MAP = {
+  adducts: "adductsString",
+  mzTolerance: "tolerance",
+};
+
 const SimpleSearch = () => {
   const createInitialFormState = () => ({
     mz: "",
     mzToleranceMode: "PPM",
-    tolerance: "",
+    tolerance: DEFAULT_MZ_TOLERANCE,
     ionizationMode: "POSITIVE",
     adductsString: [],
     databases: DEFAULT_DATABASES,
@@ -43,15 +50,27 @@ const SimpleSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState({});
   const [showResults, setShowResults] = useState(false);
   const [matchedAdductCount, setMatchedAdductCount] = useState(0);
   const [totalAdductCount, setTotalAdductCount] = useState(0);
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
-    console.log("Loading demo data...");
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       mz: "757.5667",
       mzToleranceMode: "PPM",
@@ -73,34 +92,18 @@ const SimpleSearch = () => {
   };
 
   const clearInput = () => {
-    console.log("Clearing input...");
     setFormState(createInitialFormState());
+    setResults({});
+    setShowResults(false);
+    setMatchedAdductCount(0);
+    setTotalAdductCount(0);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  const countDuplicates = (compounds) => {
-    const compoundCount = {};
-    let duplicates = 0;
-
-    compounds.forEach((compound) => {
-      const compoundId = compound.compoundId;
-      compoundCount[compoundId] = (compoundCount[compoundId] || 0) + 1;
-    });
-
-    Object.values(compoundCount).forEach((count) => {
-      if (count > 1) {
-        duplicates += count - 1;
-      }
-    });
-
-    return duplicates;
-  };
-
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -112,25 +115,63 @@ const SimpleSearch = () => {
         setFormState((prev) => ({ ...prev, deuterium: checked }));
       }
     } else {
-      setFormState((prev) => ({ ...prev, [name]: value || null }));
+      setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
     }
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adductsString");
     setFormState((prev) => ({ ...prev, adductsString: adducts }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const validateForm = () => {
+    const nextErrors = {};
+    const mzVal = parseFlexibleNumber(formState.mz);
+    if (mzVal === null || mzVal <= 0) {
+      nextErrors.mz = "Enter a valid positive experimental m/z value.";
+    }
+
+    const tolError = validateToleranceValue(
+      formState.tolerance,
+      formState.mzToleranceMode
+    );
+    if (tolError) {
+      nextErrors.tolerance = tolError;
+    }
+
+    if (!formState.adductsString.length) {
+      nextErrors.adductsString = "Select at least one adduct.";
+    }
+
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    return nextErrors;
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const validationErrors = validateForm();
+    if (Object.keys(validationErrors).length > 0) {
+      const built = buildValidationError(validationErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
+      return;
+    }
+
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
 
+    const submittedAdducts = [...formState.adductsString];
     const formattedData = {
       mz: parseFlexibleNumber(formState.mz),
       tolerance: parseFlexibleNumber(formState.tolerance),
       mzToleranceMode: formState.mzToleranceMode,
       ionizationMode: formState.ionizationMode,
       metaboliteType: formState.metaboliteType,
-      adductsString: formState.adductsString,
+      adductsString: submittedAdducts,
       databases: formState.databases,
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
@@ -138,51 +179,41 @@ const SimpleSearch = () => {
       ),
     };
 
-    console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
-
     try {
       const response = await axios.post(
         `${import.meta.env.VITE_API_URL}compounds/simple-search`,
         formattedData,
         { headers: { "Content-Type": "application/json" } }
       );
-      console.log("Response: " + response);
-      console.log("Response data: " + response.data);
-      console.log("Response data msFeatures: " + response.data.msFeatures);
 
-      const rawResults = response.data;
-
+      const rawResults = response.data || {};
       const adductGroups = [];
 
       if (Array.isArray(rawResults.msfeatures)) {
         rawResults.msfeatures.forEach((feature, featureIndex) => {
           const annotationsByAdducts = feature.annotationsByAdducts;
-
           if (Array.isArray(annotationsByAdducts)) {
-            annotationsByAdducts.forEach(({ adduct, annotations }, adductIndex) => {
-              const compounds = Array.isArray(annotations)
-                ? annotations.map((annotation, annotationIndex) =>
-                    normalizeAnnotation(
-                      annotation,
-                      `${featureIndex}-${adductIndex}-${annotationIndex}`
+            annotationsByAdducts.forEach(
+              ({ adduct, annotations }, adductIndex) => {
+                const compounds = Array.isArray(annotations)
+                  ? annotations.map((annotation, annotationIndex) =>
+                      normalizeAnnotation(
+                        annotation,
+                        `${featureIndex}-${adductIndex}-${annotationIndex}`
+                      )
                     )
-                  )
-                : [];
+                  : [];
 
-              adductGroups.push({
-                adduct,
-                compounds,
-              });
-            });
+                adductGroups.push({ adduct, compounds });
+              }
+            );
           }
         });
-      } else {
-        console.error("Expected response.data.msfeatures to be an array");
       }
 
       const groupedByAdductView = buildGroupedResultsView(
         adductGroups,
-        formState.adductsString,
+        submittedAdducts,
         {
           labelKey: "adduct",
           compoundsKey: "compounds",
@@ -191,29 +222,17 @@ const SimpleSearch = () => {
       );
 
       setMatchedAdductCount(groupedByAdductView.matchedGroupCount);
-      setTotalAdductCount(formState.adductsString.length);
-
-      const allCompounds = groupedByAdductView.displayGroups.flatMap(
-        (group) => group.compounds
-      );
-      const duplicateCount = countDuplicates(allCompounds);
-      console.log("Duplicate Count: ", duplicateCount);
-
-      console.log("Raw results:", rawResults);
-
-      toast.dismiss();
-      toast.success("Form submitted successfully!", {
-        autoClose: 2000,
-        closeOnClick: true,
-        draggable: true,
-        position: "middle-left",
-      });
+      setTotalAdductCount(submittedAdducts.length);
       setResults(groupedByAdductView.summaryResults);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      toast.dismiss();
-      toast.error(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run simple MS search",
+        fieldKeyMap: FIELD_KEY_MAP,
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -234,24 +253,37 @@ const SimpleSearch = () => {
           <div className="spinner" />
         </div>
       )}
-      
+
       <header className="title-header">
         <span className="title-text">Simple Search</span>
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextInput
               label="Experimental m/z"
               name="mz"
+              type="number"
               value={formState.mz}
               onChange={handleChange}
-              placeholder="Enter m/z value"
-              className="experimental-mass-div"
+              placeholder="e.g. 757.5667"
+              required
+              error={fieldErrors.mz}
+            />
+
+            <ToleranceRadio
+              label="m/z Tolerance"
+              toleranceValue={formState.tolerance}
+              mzToleranceMode={formState.mzToleranceMode}
+              inputName="tolerance"
+              modeName="mzToleranceMode"
+              onChange={handleChange}
+              required
+              error={fieldErrors.tolerance}
             />
 
             <GroupRadio
@@ -260,35 +292,7 @@ const SimpleSearch = () => {
               value={formState.metaboliteType}
               options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
-              className="metabolites-div"
-            />
-
-            <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={IONIZATION_MODE_OPTIONS}
-              onChange={handleChange}
-              className="ionization-div"
-            />
-
-            <AdductsCheckboxes
-              selectedAdducts={formState.adductsString}
-              onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionizationMode}
-            />
-
-            <DatabasesCheckboxes
-              selectedDatabases={formState.databases}
-              onChange={handleChange}
-            />
-
-            <ToleranceRadio
-              label="Tolerance"
-              toleranceValue={formState.tolerance}
-              mzToleranceMode={formState.mzToleranceMode}
-              modeName="mzToleranceMode"
-              onChange={handleChange}
+              error={fieldErrors.metaboliteType}
             />
 
             <GroupRadio
@@ -297,7 +301,7 @@ const SimpleSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chemical-alphabet-div"
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -309,28 +313,51 @@ const SimpleSearch = () => {
                 Deuterium
               </label>
             </GroupRadio>
+
+            <DatabasesCheckboxes
+              selectedDatabases={formState.databases}
+              onChange={handleChange}
+              required
+              error={fieldErrors.databases}
+            />
+
+            <GroupRadio
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
+              onChange={handleChange}
+              error={fieldErrors.ionizationMode}
+            />
+
+            <AdductsCheckboxes
+              selectedAdducts={formState.adductsString}
+              onSelectionChange={handleAdductsChange}
+              ionizationMode={formState.ionizationMode}
+              required
+              error={fieldErrors.adductsString}
+            />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
-        <ToastContainer limit={1} />
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -338,6 +365,7 @@ const SimpleSearch = () => {
               results={results}
               matchedAdductCount={matchedAdductCount}
               totalAdductCount={totalAdductCount}
+              filename="simple_search_export.csv"
             />
 
             {!hasResultCompounds && (
@@ -346,7 +374,8 @@ const SimpleSearch = () => {
 
             {resultGroups.map((group) => (
               <ResultsDropdownGroup
-                key={group.adduct}
+                key={`${searchRunId}-${group.adduct}`}
+                resetKey={searchRunId}
                 adduct={group.adduct}
                 compounds={group.compounds}
               />

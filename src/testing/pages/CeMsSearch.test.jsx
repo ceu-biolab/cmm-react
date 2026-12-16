@@ -84,7 +84,7 @@ describe("CE-MS camelCase request payloads", () => {
         mzValues: [291.1299, 298.098, 308.094, 316.2488, 55.055],
         effectiveMobilities: [1174, 1060, 646, 931, 3192],
         mzTolerance: 10,
-        mzToleranceMode: "MDA",
+        mzToleranceMode: "PPM",
         effectiveMobilityTolerance: 10,
         effectiveMobilityToleranceMode: "PERCENTAGE",
         bufferCode: "FORMIC_ACID_1M",

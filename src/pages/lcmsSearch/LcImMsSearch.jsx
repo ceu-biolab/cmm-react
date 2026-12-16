@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import axios from "axios";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
 import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx";
@@ -7,7 +7,10 @@ import ResultsSummary from "../../components/search/ResultsSummary.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
@@ -19,24 +22,27 @@ import {
   toggleDatabaseSelection,
 } from "../../utils/databaseSelection";
 import {
+  CCS_TOLERANCE_MODE_OPTIONS,
   CHROMATOGRAPHY_MODE_OPTIONS,
+  DEFAULT_CCS_TOLERANCE,
   DEFAULT_CHROMATOGRAPHY_MODE,
   DEFAULT_MODIFIER_TYPE,
+  DEFAULT_MZ_TOLERANCE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
   MODIFIER_OPTIONS,
-  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
-  buildGroupedResultsView,
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
+  buildGroupedResultsView,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
 import {
   parseCompositeSpectra,
   parseFlexibleNumber,
-  parseRequiredNumberList,
+  parseNumberList,
   serializeCompositeSpectraForInput,
 } from "../../utils/numberParsing";
 
@@ -51,9 +57,9 @@ const LcImMsSearch = () => {
     ccsValues: "",
     rtValues: "",
     compositeSpectrum: "",
-    mzTolerance: "",
+    mzTolerance: DEFAULT_MZ_TOLERANCE,
     mzToleranceMode: "PPM",
-    ccsTolerance: "",
+    ccsTolerance: DEFAULT_CCS_TOLERANCE,
     ccsToleranceMode: "PERCENTAGE",
     formulaType: DEFAULT_CHEMICAL_ALPHABET,
     deuterium: false,
@@ -67,36 +73,36 @@ const LcImMsSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState([]);
+  const [submittedAdducts, setSubmittedAdducts] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
-      mzValues: ["790.63203", "812.61397", "782.56943", "804.55137"].join(
-        "\n"
-      ),
+      mzValues: ["790.63203", "812.61397", "782.56943", "804.55137"].join("\n"),
       ccsValues: ["291.175", "299.553", "294.385", "300.53"].join("\n"),
       rtValues: ["6.0", "6.0", "5.0", "5.0"].join("\n"),
       compositeSpectrum: serializeCompositeSpectraForInput([
-        {
-          790.63203: 100.0,
-          812.61397: 42.0,
-        },
-        {
-          812.61397: 100.0,
-          790.63203: 37.5,
-        },
-        {
-          782.56943: 100.0,
-          804.55137: 44.0,
-        },
-        {
-          804.55137: 100.0,
-          782.56943: 39.5,
-        },
+        { 790.63203: 100.0, 812.61397: 42.0 },
+        { 812.61397: 100.0, 790.63203: 37.5 },
+        { 782.56943: 100.0, 804.55137: 44.0 },
+        { 804.55137: 100.0, 782.56943: 39.5 },
       ]),
       mzTolerance: "5",
       mzToleranceMode: "PPM",
@@ -116,14 +122,17 @@ const LcImMsSearch = () => {
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults([]);
+    setSubmittedAdducts([]);
+    setActiveFeatureIndex(0);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -135,60 +144,121 @@ const LcImMsSearch = () => {
         setFormState((prev) => ({ ...prev, [name]: checked }));
       }
     } else {
-      setFormState((prev) => ({ ...prev, [name]: value || "" }));
+      setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
     }
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const parseCompositeSpectrum = (value) => {
-    const trimmed = value?.trim();
-    if (!trimmed) return [];
+  const handleSubmit = async (event) => {
+    event.preventDefault();
 
-    const { spectra, invalids } = parseCompositeSpectra(trimmed);
-    if (invalids.length) {
-      throw new Error("Composite spectra contain invalid peak entries.");
-    }
-    return spectra;
-  };
+    const parsedMz = parseNumberList(formState.mzValues);
+    const parsedCcs = parseNumberList(formState.ccsValues);
+    const parsedRt = parseNumberList(formState.rtValues);
+    const trimmedComposite = formState.compositeSpectrum.trim();
+    const parsedComposite = trimmedComposite
+      ? parseCompositeSpectra(trimmedComposite)
+      : { spectra: [], invalids: [] };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const mzValues = parseRequiredNumberList(formState.mzValues);
-    const ccsValues = parseRequiredNumberList(formState.ccsValues);
-    const rtValues = parseRequiredNumberList(formState.rtValues);
-    let compositeSpectrum = [];
+    const nextErrors = {};
 
-    try {
-      compositeSpectrum = parseCompositeSpectrum(formState.compositeSpectrum);
-    } catch (error) {
-      console.error("Invalid composite spectra:", error);
-      alert(
-        "Composite spectra must use m/z:intensity peaks separated by new lines or semicolons, with blank lines between feature spectra."
-      );
-      return;
+    if (parsedMz.invalids.length) {
+      nextErrors.mzValues = `Invalid m/z entries: ${parsedMz.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedMz.values.length) {
+      nextErrors.mzValues = "Enter at least one experimental m/z value.";
+    } else if (parsedMz.values.some((v) => v <= 0)) {
+      nextErrors.mzValues = "All experimental m/z values must be greater than 0.";
     }
 
-    if (!mzValues.length || !ccsValues.length || !rtValues.length) {
-      alert("Experimental m/z values, CCS values, and RT values are all required.");
-      return;
+    if (parsedCcs.invalids.length) {
+      nextErrors.ccsValues = `Invalid CCS entries: ${parsedCcs.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedCcs.values.length) {
+      nextErrors.ccsValues = "Enter at least one CCS value.";
+    } else if (parsedCcs.values.some((v) => v <= 0)) {
+      nextErrors.ccsValues = "All CCS values must be greater than 0.";
     }
 
-    if (
-      mzValues.length !== ccsValues.length ||
-      mzValues.length !== rtValues.length
+    if (parsedRt.invalids.length) {
+      nextErrors.rtValues = `Invalid RT entries: ${parsedRt.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedRt.values.length) {
+      nextErrors.rtValues = "Enter at least one retention time.";
+    } else if (parsedRt.values.some((v) => v < 0)) {
+      nextErrors.rtValues = "Retention times cannot be negative.";
+    }
+
+    if (!nextErrors.mzValues) {
+      if (
+        !nextErrors.ccsValues &&
+        parsedCcs.values.length !== parsedMz.values.length
+      ) {
+        nextErrors.ccsValues = `Entered ${parsedCcs.values.length} CCS values for ${parsedMz.values.length} m/z values — counts must match.`;
+      }
+      if (
+        !nextErrors.rtValues &&
+        parsedRt.values.length !== parsedMz.values.length
+      ) {
+        nextErrors.rtValues = `Entered ${parsedRt.values.length} RT values for ${parsedMz.values.length} m/z values — counts must match.`;
+      }
+    }
+
+    if (parsedComposite.invalids.length) {
+      nextErrors.compositeSpectrum =
+        "Composite spectra must use m/z:intensity peaks separated by new lines or semicolons, with blank lines between features (use '-' for an empty spectrum).";
+    } else if (
+      trimmedComposite &&
+      !nextErrors.mzValues &&
+      parsedComposite.spectra.length !== parsedMz.values.length
     ) {
-      alert("Experimental m/z values, CCS values, and RT values must have the same length.");
+      nextErrors.compositeSpectrum = `Entered ${parsedComposite.spectra.length} composite spectra for ${parsedMz.values.length} features — counts must match (use '-' for features without spectra).`;
+    }
+
+    const mzTolErr = validateToleranceValue(
+      formState.mzTolerance,
+      formState.mzToleranceMode
+    );
+    if (mzTolErr) nextErrors.mzTolerance = mzTolErr;
+
+    const ccsTolErr = validateToleranceValue(
+      formState.ccsTolerance,
+      formState.ccsToleranceMode,
+      { unitOptions: CCS_TOLERANCE_MODE_OPTIONS }
+    );
+    if (ccsTolErr) nextErrors.ccsTolerance = ccsTolErr;
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
+    setFormError(null);
+    setFieldErrors({});
+    setLoading(true);
+
+    const adductsSnapshot = [...formState.adducts];
     const formattedData = {
-      mzValues,
-      ccsValues,
-      rtValues,
-      compositeSpectrum,
+      mzValues: parsedMz.values,
+      ccsValues: parsedCcs.values,
+      rtValues: parsedRt.values,
+      compositeSpectrum: parsedComposite.spectra,
       mzTolerance: parseFlexibleNumber(formState.mzTolerance),
       mzToleranceMode: formState.mzToleranceMode,
       ccsTolerance: parseFlexibleNumber(formState.ccsTolerance),
@@ -199,7 +269,7 @@ const LcImMsSearch = () => {
       ),
       ionizationMode: formState.ionizationMode,
       bufferGas: formState.bufferGas,
-      adducts: formState.adducts,
+      adducts: adductsSnapshot,
       databases: formState.databases,
       metaboliteType: formState.metaboliteType,
       deuterium: formState.deuterium,
@@ -209,8 +279,6 @@ const LcImMsSearch = () => {
         chromatographyMode: formState.chromatographyMode,
       },
     };
-
-    setLoading(true);
 
     try {
       const response = await axios.post(
@@ -266,18 +334,27 @@ const LcImMsSearch = () => {
         );
 
         return {
-          feature: feature.feature,
+          feature: {
+            ...feature.feature,
+            rtValue:
+              feature?.feature?.rtValue ??
+              feature?.feature?.retentionTime ??
+              parsedRt.values[featureIndex],
+          },
           detectedAdduct: feature.detectedAdduct || null,
           adductGroups,
         };
       });
 
       setResults(normalizedFeatures);
+      setSubmittedAdducts(adductsSnapshot);
       setActiveFeatureIndex(0);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, { action: "run LC-IM-MS search" });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -286,7 +363,7 @@ const LcImMsSearch = () => {
   const activeFeature = results[activeFeatureIndex] || null;
   const activeFeatureView = buildGroupedResultsView(
     activeFeature?.adductGroups,
-    formState.adducts,
+    submittedAdducts,
     {
       labelKey: "adduct",
       compoundsKey: "compounds",
@@ -299,7 +376,36 @@ const LcImMsSearch = () => {
     getFeatureCompounds: (feature) =>
       flattenGroupCompounds(feature.adductGroups, "compounds"),
   });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (feature) =>
+      flattenGroupCompounds(feature.adductGroups, "compounds"),
+    getFeatureMeta: (feature) => ({
+      experimentalMz: feature.feature?.mzValue,
+      experimentalCcs: feature.feature?.ccsValue,
+      experimentalRt: feature.feature?.rtValue ?? feature.feature?.retentionTime,
+      detectedAdduct: feature.detectedAdduct,
+    }),
+  });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
+
+  const featureTabItems = results.map((featureObj, featureIndex) => {
+    const rtVal =
+      featureObj.feature?.rtValue ?? featureObj.feature?.retentionTime;
+    return {
+      key: `lcim-feature-tab-${featureIndex}`,
+      label: `Feature ${featureIndex + 1} | m/z ${formatFeatureNumber(
+        featureObj.feature?.mzValue,
+        4
+      )} | CCS ${formatFeatureNumber(
+        featureObj.feature?.ccsValue,
+        2
+      )} Å² | RT ${formatFeatureNumber(rtVal, 2)} min`,
+      matchCount: flattenGroupCompounds(featureObj.adductGroups, "compounds")
+        .length,
+      detectedAdduct: featureObj.detectedAdduct,
+    };
+  });
 
   return (
     <div className="page">
@@ -314,33 +420,36 @@ const LcImMsSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-search-flow">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Experimental m/z Values"
               name="mzValues"
               value={formState.mzValues}
               onChange={handleChange}
               required
+              error={fieldErrors.mzValues}
             />
 
             <TextBoxInput
-              label="CCS Values"
+              label="CCS Values (Å²)"
               name="ccsValues"
               value={formState.ccsValues}
               onChange={handleChange}
               required
+              error={fieldErrors.ccsValues}
             />
 
             <TextBoxInput
-              label="RT Values"
+              label="Retention Times (min)"
               name="rtValues"
               value={formState.rtValues}
               onChange={handleChange}
               required
+              error={fieldErrors.rtValues}
             />
 
             <TextBoxInput
@@ -349,15 +458,19 @@ const LcImMsSearch = () => {
               value={formState.compositeSpectrum}
               onChange={handleChange}
               validationMode="compositeSpectrum"
+              error={fieldErrors.compositeSpectrum}
+              helperText="Separate feature blocks with a blank line; use '-' for features without a spectrum."
             />
 
             <ToleranceRadio
-              label="Tolerance"
+              label="m/z Tolerance"
               toleranceValue={formState.mzTolerance}
               mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               inputName="mzTolerance"
               modeName="mzToleranceMode"
+              required
+              error={fieldErrors.mzTolerance}
             />
 
             <ToleranceRadio
@@ -365,9 +478,11 @@ const LcImMsSearch = () => {
               toleranceValue={formState.ccsTolerance}
               mzToleranceMode={formState.ccsToleranceMode}
               onChange={handleChange}
-              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              unitOptions={CCS_TOLERANCE_MODE_OPTIONS}
               inputName="ccsTolerance"
               modeName="ccsToleranceMode"
+              required
+              error={fieldErrors.ccsTolerance}
             />
 
             <GroupRadio
@@ -376,6 +491,7 @@ const LcImMsSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -394,6 +510,7 @@ const LcImMsSearch = () => {
               value={formState.bufferGas}
               options={["N2", "He"]}
               onChange={handleChange}
+              error={fieldErrors.bufferGas}
             />
 
             <GroupRadio
@@ -402,6 +519,7 @@ const LcImMsSearch = () => {
               value={formState.chromatographyMode}
               options={CHROMATOGRAPHY_MODE_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.chromatographyMode}
             />
 
             <GroupRadio
@@ -410,6 +528,7 @@ const LcImMsSearch = () => {
               value={formState.modifierType}
               options={MODIFIER_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.modifierType}
             />
 
             <GroupRadio
@@ -418,11 +537,14 @@ const LcImMsSearch = () => {
               value={formState.metaboliteType}
               options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.metaboliteType}
             />
 
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}
               onChange={handleChange}
+              required
+              error={fieldErrors.databases}
             />
 
             <GroupRadio
@@ -431,6 +553,7 @@ const LcImMsSearch = () => {
               value={formState.ionizationMode}
               options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.ionizationMode}
             />
 
             <AdductsCheckboxes
@@ -439,30 +562,31 @@ const LcImMsSearch = () => {
               onSelectionChange={handleAdductsChange}
               ionizationMode={formState.ionizationMode}
               adductsEndpoint="metadata/ccs-adducts"
+              name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
+
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
               Submit
             </button>
-          </div>
-        </form>
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -470,41 +594,24 @@ const LcImMsSearch = () => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename="lcimms_all_features_export.csv"
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((featureObj, featureIndex) => (
-                    <button
-                      key={`lcim-feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      <span>
-                        Feature {featureIndex + 1} | m/z{" "}
-                        {formatFeatureNumber(featureObj.feature?.mzValue, 4)} |
-                        CCS {formatFeatureNumber(featureObj.feature?.ccsValue, 2)}
-                      </span>
-                      {featureObj.detectedAdduct && (
-                        <span className="feature-tab-detected">
-                          Detected: {featureObj.detectedAdduct}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adducts.length}
+                    totalAdductCount={submittedAdducts.length}
                     detectedLabel={activeFeatureView.detectedAdduct}
                     filename={`lcimms_feature_${activeFeatureIndex + 1}_export.csv`}
                   />
@@ -517,7 +624,8 @@ const LcImMsSearch = () => {
 
                   {activeFeatureView.displayGroups.map((group) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
                       detected={group.detected}

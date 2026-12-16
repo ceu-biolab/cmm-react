@@ -1,11 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import axios from "axios";
 import TextInput from "../../components/search/TextInput";
 import GroupRadio from "../../components/search/GroupRadio";
 import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup";
 import ResultsSummary from "../../components/search/ResultsSummary";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
   DEFAULT_CHEMICAL_ALPHABET,
@@ -17,6 +18,10 @@ import {
 } from "../../utils/databaseSelection";
 import { METABOLITE_TYPE_OPTIONS } from "../../utils/searchOptions";
 import { singleGroupResultMap } from "../../utils/resultsSummary";
+
+const FIELD_KEY_MAP = {
+  compoundName: "name",
+};
 
 const BrowseSearch = () => {
   const createInitialFormState = () => ({
@@ -30,13 +35,25 @@ const BrowseSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
-  const [errors, setErrors] = useState({});
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       name: "Choline",
       exactName: false,
@@ -50,14 +67,19 @@ const BrowseSearch = () => {
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults([]);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
+    if (name === "name" || name === "formula") {
+      clearFieldError("name");
+      clearFieldError("formula");
+    }
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -73,23 +95,36 @@ const BrowseSearch = () => {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+  const handleSubmit = async (event) => {
+    event.preventDefault();
 
-    const trimmedName = formState.name?.trim();
-    const trimmedFormula = formState.formula?.trim();
+    const trimmedName = formState.name.trim();
+    const trimmedFormula = formState.formula.trim();
+    const nextErrors = {};
 
     if (!trimmedName && !trimmedFormula) {
-      setErrors({
-        name: "Provide a name or a formula.",
-        formula: "Provide a name or a formula.",
+      nextErrors.name = "Provide a compound name or a molecular formula.";
+      nextErrors.formula = "Provide a compound name or a molecular formula.";
+    } else if (trimmedName && trimmedName.length < 3) {
+      nextErrors.name = "Compound name must contain at least 3 characters.";
+    }
+
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors, {
+        fieldLabels: { name: "Compound Name", formula: "Molecular Formula" },
       });
-      setLoading(false);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
-    setErrors({});
+    setFormError(null);
+    setFieldErrors({});
+    setLoading(true);
 
     const formattedData = {
       compoundName: trimmedName || null,
@@ -103,8 +138,6 @@ const BrowseSearch = () => {
       databases: formState.databases,
     };
 
-    console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
-
     try {
       const response = await axios.post(
         `${import.meta.env.VITE_API_URL}browse-search`,
@@ -113,14 +146,19 @@ const BrowseSearch = () => {
       );
 
       const rawResults = response.data || {};
-      console.log("Raw results:", rawResults);
       setResults(
         Array.isArray(rawResults.compoundlist) ? rawResults.compoundlist : []
       );
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run browse search",
+        fieldKeyMap: FIELD_KEY_MAP,
+        fieldLabels: { name: "Compound Name" },
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -142,49 +180,41 @@ const BrowseSearch = () => {
       </header>
 
       <div
-        className="page outer-container row outer-container-browse"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-browse">
-            <div className="compound-name-div">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
+            <div className="field-stack">
               <TextInput
-                label="Name (optional)"
+                label="Compound Name (optional)"
                 name="name"
                 value={formState.name}
                 onChange={handleChange}
-                placeholder="Compound name"
+                placeholder="e.g. Choline"
+                error={fieldErrors.name}
+                helperText="Minimum 3 characters. Exact name match is case-sensitive."
               />
-              <label className="form-checkbox-label" style={{ marginTop: "0.5rem" }}>
+              <label className="form-checkbox-label">
                 <input
                   type="checkbox"
                   name="exactName"
                   checked={formState.exactName}
                   onChange={handleChange}
                 />
-                Exact name match
+                Exact name match (case-sensitive)
               </label>
-              {errors.name && (
-                <div style={{ color: "red", fontSize: "0.9em" }}>
-                  {errors.name}
-                </div>
-              )}
             </div>
 
-            <div className="compound-formula-div">
-              <TextInput
-                label="Formula (optional)"
-                name="formula"
-                value={formState.formula}
-                onChange={handleChange}
-                placeholder="Compound formula"
-              />
-              {errors.formula && (
-                <div style={{ color: "red", fontSize: "0.9em" }}>
-                  {errors.formula}
-                </div>
-              )}
-            </div>
+            <TextInput
+              label="Molecular Formula (optional)"
+              name="formula"
+              value={formState.formula}
+              onChange={handleChange}
+              placeholder="e.g. C5H14NO"
+              error={fieldErrors.formula}
+              helperText="Enter a molecular formula or a compound name above."
+            />
 
             <GroupRadio
               label="Metabolites"
@@ -192,7 +222,7 @@ const BrowseSearch = () => {
               value={formState.metaboliteType}
               options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
-              className="metabolites-browse-div"
+              error={fieldErrors.metaboliteType}
             />
 
             <GroupRadio
@@ -201,7 +231,7 @@ const BrowseSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chemical-alphabet-browse-div"
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -217,41 +247,52 @@ const BrowseSearch = () => {
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}
               onChange={handleChange}
-              className="databases-browse-div"
+              required
+              error={fieldErrors.databases}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
             <ResultsSummary
               results={summaryResults}
-              matchedAdductCount={hasBrowseResults ? 1 : 0}
-              totalAdductCount={1}
-              progressLabel="Result groups"
+              compact
+              hideProgressStat
+              progressLabel="Browse matches"
               filename="browse_export.csv"
+              hiddenExportKeys={["massErrorPpm"]}
             />
             {hasBrowseResults ? (
-              <ResultsDropdownGroup compounds={results} />
+              <ResultsDropdownGroup
+                key={`browse-${searchRunId}`}
+                resetKey={searchRunId}
+                adduct="Matching compounds"
+                compounds={results}
+                defaultOpen
+                tableProps={{
+                  hiddenColumns: ["massErrorPpm"],
+                }}
+              />
             ) : (
               <p className="no-results">No results found for this query.</p>
             )}

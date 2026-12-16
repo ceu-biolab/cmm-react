@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import axios from "axios";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
 import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx";
@@ -7,11 +7,15 @@ import ResultsSummary from "../../components/search/ResultsSummary.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
-  buildGroupedResultsView,
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
+  buildGroupedResultsView,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
@@ -25,20 +29,29 @@ import {
   toDeuteriumAwareAlphabet,
 } from "../../utils/chemicalAlphabet";
 import {
+  DEFAULT_MZ_TOLERANCE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
 } from "../../utils/searchOptions";
-import { parseFlexibleNumber, parseRequiredNumberList } from "../../utils/numberParsing";
+import {
+  parseFlexibleNumber,
+  parseNumberList,
+} from "../../utils/numberParsing";
 
 const formatNumber = (value, digits = 4) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed.toFixed(digits) : "N/A";
 };
 
+const FIELD_KEY_MAP = {
+  adducts: "adductsString",
+  mzTolerance: "tolerance",
+};
+
 const BatchSearch = () => {
   const createInitialFormState = () => ({
     mzValues: "",
-    tolerance: "",
+    tolerance: DEFAULT_MZ_TOLERANCE,
     mzToleranceMode: "PPM",
     ionizationMode: "POSITIVE",
     metaboliteType: "ALL",
@@ -49,13 +62,27 @@ const BatchSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState([]);
+  const [submittedAdducts, setSubmittedAdducts] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       mzValues: [
         "400.3432",
@@ -94,21 +121,18 @@ const BatchSearch = () => {
   };
 
   const clearInput = () => {
-    console.log("Clearing input...");
     setFormState(createInitialFormState());
+    setResults([]);
+    setSubmittedAdducts([]);
+    setActiveFeatureIndex(0);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
-
-    if (name === "mzValues") {
-      setFormState((prev) => ({ ...prev, [name]: value }));
-      return;
-    }
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -120,35 +144,69 @@ const BatchSearch = () => {
         setFormState((prev) => ({ ...prev, deuterium: checked }));
       }
     } else {
-      setFormState((prev) => ({ ...prev, [name]: value || null }));
+      setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
     }
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adductsString");
     setFormState((prev) => ({ ...prev, adductsString: adducts }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const { values: mzValues, invalids } = parseNumberList(formState.mzValues);
+    const nextErrors = {};
+
+    if (invalids.length) {
+      nextErrors.mzValues = `Invalid m/z values: ${invalids.slice(0, 4).join(", ")}`;
+    } else if (!mzValues.length) {
+      nextErrors.mzValues = "Enter at least one experimental m/z value.";
+    } else if (mzValues.some((v) => v <= 0)) {
+      nextErrors.mzValues = "All experimental m/z values must be greater than 0.";
+    }
+
+    const tolError = validateToleranceValue(
+      formState.tolerance,
+      formState.mzToleranceMode
+    );
+    if (tolError) {
+      nextErrors.tolerance = tolError;
+    }
+
+    if (!formState.adductsString.length) {
+      nextErrors.adductsString = "Select at least one adduct.";
+    }
+
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
+      return;
+    }
+
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
 
-    const mzValues = parseRequiredNumberList(formState.mzValues);
-
+    const adductsSnapshot = [...formState.adductsString];
     const formattedData = {
       mzValues,
       tolerance: parseFlexibleNumber(formState.tolerance),
       mzToleranceMode: formState.mzToleranceMode,
       ionizationMode: formState.ionizationMode,
       metaboliteType: formState.metaboliteType,
-      adductsString: formState.adductsString,
+      adductsString: adductsSnapshot,
       databases: formState.databases,
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
         formState.deuterium
       ),
     };
-
-    console.log("Sending to backend:", JSON.stringify(formattedData, null, 2));
 
     try {
       const response = await axios.post(
@@ -157,21 +215,21 @@ const BatchSearch = () => {
         { headers: { "Content-Type": "application/json" } }
       );
 
-      const rawResults = response.data;
-
+      const rawResults = response.data || {};
       const features = rawResults.msfeatures || [];
       const normalizedFeatures = features.map((featureObj, featureIndex) => {
-        const adductGroups = (featureObj.annotationsByAdducts || [])
-          .map((adductGroup, adductIndex) => ({
+        const adductGroups = (featureObj.annotationsByAdducts || []).map(
+          (adductGroup, adductIndex) => ({
             adduct: adductGroup.adduct,
-            compounds: (adductGroup.annotations || [])
-              .map((annotation, annotationIndex) =>
+            compounds: (adductGroup.annotations || []).map(
+              (annotation, annotationIndex) =>
                 normalizeAnnotation(
                   annotation,
                   `${featureIndex}-${adductIndex}-${annotationIndex}`
                 )
-              ),
-          }));
+            ),
+          })
+        );
 
         return {
           feature: featureObj.feature,
@@ -179,14 +237,18 @@ const BatchSearch = () => {
         };
       });
 
-      console.log("Raw results:", rawResults);
-
       setResults(normalizedFeatures);
+      setSubmittedAdducts(adductsSnapshot);
       setActiveFeatureIndex(0);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run batch MS search",
+        fieldKeyMap: FIELD_KEY_MAP,
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -194,7 +256,7 @@ const BatchSearch = () => {
 
   const activeFeatureView = buildGroupedResultsView(
     results[activeFeatureIndex]?.adductGroups,
-    formState.adductsString,
+    submittedAdducts,
     {
       labelKey: "adduct",
       compoundsKey: "compounds",
@@ -206,7 +268,25 @@ const BatchSearch = () => {
     getFeatureCompounds: (featureObj) =>
       flattenGroupCompounds(featureObj.adductGroups, "compounds"),
   });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (featureObj) =>
+      flattenGroupCompounds(featureObj.adductGroups, "compounds"),
+    getFeatureMeta: (featureObj) => ({
+      experimentalMz: featureObj.feature?.mzValue,
+    }),
+  });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
+
+  const featureTabItems = results.map((featureObj, featureIndex) => ({
+    key: `feature-tab-${featureIndex}`,
+    label: `Feature ${featureIndex + 1} | m/z ${formatNumber(
+      featureObj.feature?.mzValue,
+      4
+    )}`,
+    matchCount: flattenGroupCompounds(featureObj.adductGroups, "compounds")
+      .length,
+  }));
 
   return (
     <div className="page">
@@ -215,49 +295,36 @@ const BatchSearch = () => {
           <div className="spinner" />
         </div>
       )}
-      
+
       <header className="title-header">
         <span className="title-text">Batch Search</span>
       </header>
+
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Experimental m/z Values"
               name="mzValues"
               value={formState.mzValues}
               onChange={handleChange}
-            />
-
-            <GroupRadio
-              label="Ionization Mode"
-              name="ionizationMode"
-              value={formState.ionizationMode}
-              options={IONIZATION_MODE_OPTIONS}
-              onChange={handleChange}
-              className="ionization-div"
-            />
-
-            <AdductsCheckboxes
-              selectedAdducts={formState.adductsString}
-              onSelectionChange={handleAdductsChange}
-              ionizationMode={formState.ionizationMode}
-            />
-
-            <DatabasesCheckboxes
-              selectedDatabases={formState.databases}
-              onChange={handleChange}
+              required
+              error={fieldErrors.mzValues}
+              helperText="One value per line or separated by semicolons."
             />
 
             <ToleranceRadio
-              label="Tolerance"
+              label="m/z Tolerance"
               toleranceValue={formState.tolerance}
               mzToleranceMode={formState.mzToleranceMode}
+              inputName="tolerance"
               modeName="mzToleranceMode"
               onChange={handleChange}
+              required
+              error={fieldErrors.tolerance}
             />
 
             <GroupRadio
@@ -266,7 +333,7 @@ const BatchSearch = () => {
               value={formState.metaboliteType}
               options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
-              className="metabolites-div"
+              error={fieldErrors.metaboliteType}
             />
 
             <GroupRadio
@@ -275,7 +342,7 @@ const BatchSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
-              className="chemical-alphabet-div"
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -287,29 +354,51 @@ const BatchSearch = () => {
                 Deuterium
               </label>
             </GroupRadio>
+
+            <DatabasesCheckboxes
+              selectedDatabases={formState.databases}
+              onChange={handleChange}
+              required
+              error={fieldErrors.databases}
+            />
+
+            <GroupRadio
+              label="Ionization Mode"
+              name="ionizationMode"
+              value={formState.ionizationMode}
+              options={IONIZATION_MODE_OPTIONS}
+              onChange={handleChange}
+              error={fieldErrors.ionizationMode}
+            />
+
+            <AdductsCheckboxes
+              selectedAdducts={formState.adductsString}
+              onSelectionChange={handleAdductsChange}
+              ionizationMode={formState.ionizationMode}
+              required
+              error={fieldErrors.adductsString}
+            />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
+
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
               Submit
             </button>
-          </div>
-        </form>
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -317,33 +406,24 @@ const BatchSearch = () => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename="batch_all_features_export.csv"
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((featureObj, featureIndex) => (
-                    <button
-                      key={`feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      Feature {featureIndex + 1} | m/z{" "}
-                      {formatNumber(featureObj.feature?.mzValue, 4)}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adductsString.length}
+                    totalAdductCount={submittedAdducts.length}
                     filename={`batch_feature_${activeFeatureIndex + 1}_export.csv`}
                   />
 
@@ -355,7 +435,8 @@ const BatchSearch = () => {
 
                   {activeFeatureView.displayGroups.map((group) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
                     />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import axios from "axios";
 import AdductsCheckboxes from "../../components/search/AdductsCheckboxes.jsx";
 import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx";
@@ -7,7 +7,10 @@ import ResultsSummary from "../../components/search/ResultsSummary.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
 import GroupRadio from "../../components/search/GroupRadio.jsx";
 import ToleranceRadio from "../../components/search/ToleranceRadio.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { normalizeAnnotation } from "../../utils/resultNormalization";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
@@ -19,17 +22,23 @@ import {
   toggleDatabaseSelection,
 } from "../../utils/databaseSelection";
 import {
+  CCS_TOLERANCE_MODE_OPTIONS,
+  DEFAULT_CCS_TOLERANCE,
+  DEFAULT_MZ_TOLERANCE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
-  RELATIVE_TOLERANCE_MODE_OPTIONS,
 } from "../../utils/searchOptions";
 import {
-  buildGroupedResultsView,
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
+  buildGroupedResultsView,
   countMatchedGroups,
   flattenGroupCompounds,
 } from "../../utils/resultsSummary";
-import { parseFlexibleNumber, parseRequiredNumberList } from "../../utils/numberParsing";
+import {
+  parseFlexibleNumber,
+  parseNumberList,
+} from "../../utils/numberParsing";
 
 const formatFeatureNumber = (value, digits = 4) => {
   const parsed = Number(value);
@@ -40,9 +49,9 @@ const ImMsSearch = () => {
   const createInitialFormState = () => ({
     mzValues: "",
     ccsValues: "",
-    mzTolerance: "",
+    mzTolerance: DEFAULT_MZ_TOLERANCE,
     mzToleranceMode: "PPM",
-    ccsTolerance: "",
+    ccsTolerance: DEFAULT_CCS_TOLERANCE,
     ccsToleranceMode: "PERCENTAGE",
     deuterium: false,
     ionizationMode: "POSITIVE",
@@ -54,8 +63,27 @@ const ImMsSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
+  const [results, setResults] = useState([]);
+  const [submittedAdducts, setSubmittedAdducts] = useState([]);
+  const [searchRunId, setSearchRunId] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+  const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     setFormState({
       mzValues: ["400.3432", "281.24765"].join("\n"),
       ccsValues: ["202.881", "178.546"].join("\n"),
@@ -75,19 +103,17 @@ const ImMsSearch = () => {
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults([]);
+    setSubmittedAdducts([]);
+    setActiveFeatureIndex(0);
+    setShowResults(false);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [showResults, setShowResults] = useState(false);
-  const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
-
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -104,29 +130,79 @@ const ImMsSearch = () => {
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const mzValues = parseRequiredNumberList(formState.mzValues);
-    const ccsValues = parseRequiredNumberList(formState.ccsValues);
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    const parsedMz = parseNumberList(formState.mzValues);
+    const parsedCcs = parseNumberList(formState.ccsValues);
+    const nextErrors = {};
 
-    if (!mzValues.length || !ccsValues.length) {
-      alert("Experimental m/z values and CCS values are required.");
+    if (parsedMz.invalids.length) {
+      nextErrors.mzValues = `Invalid m/z entries: ${parsedMz.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedMz.values.length) {
+      nextErrors.mzValues = "Enter at least one experimental m/z value.";
+    } else if (parsedMz.values.some((v) => v <= 0)) {
+      nextErrors.mzValues = "All experimental m/z values must be greater than 0.";
+    }
+
+    if (parsedCcs.invalids.length) {
+      nextErrors.ccsValues = `Invalid CCS entries: ${parsedCcs.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!parsedCcs.values.length) {
+      nextErrors.ccsValues = "Enter at least one CCS value.";
+    } else if (parsedCcs.values.some((v) => v <= 0)) {
+      nextErrors.ccsValues = "All CCS values must be greater than 0.";
+    }
+
+    if (
+      !nextErrors.mzValues &&
+      !nextErrors.ccsValues &&
+      parsedMz.values.length !== parsedCcs.values.length
+    ) {
+      nextErrors.ccsValues = `Entered ${parsedCcs.values.length} CCS values for ${parsedMz.values.length} m/z values — counts must match.`;
+    }
+
+    const mzTolErr = validateToleranceValue(
+      formState.mzTolerance,
+      formState.mzToleranceMode
+    );
+    if (mzTolErr) nextErrors.mzTolerance = mzTolErr;
+
+    const ccsTolErr = validateToleranceValue(
+      formState.ccsTolerance,
+      formState.ccsToleranceMode,
+      { unitOptions: CCS_TOLERANCE_MODE_OPTIONS }
+    );
+    if (ccsTolErr) nextErrors.ccsTolerance = ccsTolErr;
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors);
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
-    if (mzValues.length !== ccsValues.length) {
-      alert("Experimental m/z values and CCS values must have the same length.");
-      return;
-    }
-
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
 
+    const adductsSnapshot = [...formState.adducts];
     const formattedData = {
-      mzValues,
-      ccsValues,
+      mzValues: parsedMz.values,
+      ccsValues: parsedCcs.values,
       mzTolerance: parseFlexibleNumber(formState.mzTolerance),
       mzToleranceMode: formState.mzToleranceMode,
       ccsTolerance: parseFlexibleNumber(formState.ccsTolerance),
@@ -137,7 +213,7 @@ const ImMsSearch = () => {
       ),
       ionizationMode: formState.ionizationMode,
       bufferGas: formState.bufferGas,
-      adducts: formState.adducts,
+      adducts: adductsSnapshot,
       databases: formState.databases,
       metaboliteType: formState.metaboliteType,
       deuterium: formState.deuterium,
@@ -151,8 +227,6 @@ const ImMsSearch = () => {
       );
 
       const rawResults = response.data;
-      console.log(rawResults);
-
       const features = Array.isArray(rawResults?.imFeatures)
         ? rawResults.imFeatures
         : Array.isArray(rawResults)
@@ -205,11 +279,14 @@ const ImMsSearch = () => {
       });
 
       setResults(normalizedFeatures);
+      setSubmittedAdducts(adductsSnapshot);
       setActiveFeatureIndex(0);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, { action: "run IM-MS search" });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -218,7 +295,7 @@ const ImMsSearch = () => {
   const activeFeature = results[activeFeatureIndex] || null;
   const activeFeatureView = buildGroupedResultsView(
     activeFeature?.adductGroups,
-    formState.adducts,
+    submittedAdducts,
     {
       labelKey: "adduct",
       compoundsKey: "compounds",
@@ -231,7 +308,28 @@ const ImMsSearch = () => {
     getFeatureCompounds: (feature) =>
       flattenGroupCompounds(feature.adductGroups, "compounds"),
   });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (feature) =>
+      flattenGroupCompounds(feature.adductGroups, "compounds"),
+    getFeatureMeta: (feature) => ({
+      experimentalMz: feature.feature?.mzValue,
+      experimentalCcs: feature.feature?.ccsValue,
+      detectedAdduct: feature.detectedAdduct,
+    }),
+  });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
+
+  const featureTabItems = results.map((featureObj, featureIndex) => ({
+    key: `im-feature-tab-${featureIndex}`,
+    label: `Feature ${featureIndex + 1} | m/z ${formatFeatureNumber(
+      featureObj.feature?.mzValue,
+      4
+    )} | CCS ${formatFeatureNumber(featureObj.feature?.ccsValue, 2)} Å²`,
+    matchCount: flattenGroupCompounds(featureObj.adductGroups, "compounds")
+      .length,
+    detectedAdduct: featureObj.detectedAdduct,
+  }));
 
   return (
     <div className="page">
@@ -246,34 +344,39 @@ const ImMsSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-search-flow">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Experimental m/z Values"
               name="mzValues"
               value={formState.mzValues}
               onChange={handleChange}
               required
+              error={fieldErrors.mzValues}
             />
 
             <TextBoxInput
-              label="CCS Values"
+              label="CCS Values (Å²)"
               name="ccsValues"
               value={formState.ccsValues}
               onChange={handleChange}
               required
+              error={fieldErrors.ccsValues}
+              helperText="One CCS value per m/z entry (same order)."
             />
 
             <ToleranceRadio
-              label="Tolerance"
+              label="m/z Tolerance"
               toleranceValue={formState.mzTolerance}
               mzToleranceMode={formState.mzToleranceMode}
               onChange={handleChange}
               inputName="mzTolerance"
               modeName="mzToleranceMode"
+              required
+              error={fieldErrors.mzTolerance}
             />
 
             <ToleranceRadio
@@ -281,9 +384,11 @@ const ImMsSearch = () => {
               toleranceValue={formState.ccsTolerance}
               mzToleranceMode={formState.ccsToleranceMode}
               onChange={handleChange}
-              unitOptions={RELATIVE_TOLERANCE_MODE_OPTIONS}
+              unitOptions={CCS_TOLERANCE_MODE_OPTIONS}
               inputName="ccsTolerance"
               modeName="ccsToleranceMode"
+              required
+              error={fieldErrors.ccsTolerance}
             />
 
             <GroupRadio
@@ -292,6 +397,7 @@ const ImMsSearch = () => {
               value={formState.formulaType}
               options={CHEMICAL_ALPHABET_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.formulaType}
             >
               <label className="box group-radio-deuterium">
                 <input
@@ -310,6 +416,7 @@ const ImMsSearch = () => {
               value={formState.bufferGas}
               options={["N2", "He"]}
               onChange={handleChange}
+              error={fieldErrors.bufferGas}
             />
 
             <GroupRadio
@@ -318,11 +425,14 @@ const ImMsSearch = () => {
               value={formState.metaboliteType}
               options={METABOLITE_TYPE_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.metaboliteType}
             />
 
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}
               onChange={handleChange}
+              required
+              error={fieldErrors.databases}
             />
 
             <GroupRadio
@@ -331,6 +441,7 @@ const ImMsSearch = () => {
               value={formState.ionizationMode}
               options={IONIZATION_MODE_OPTIONS}
               onChange={handleChange}
+              error={fieldErrors.ionizationMode}
             />
 
             <AdductsCheckboxes
@@ -340,30 +451,30 @@ const ImMsSearch = () => {
               ionizationMode={formState.ionizationMode}
               adductsEndpoint="metadata/ccs-adducts"
               name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
+
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
               Submit
             </button>
-          </div>
-        </form>
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -371,41 +482,24 @@ const ImMsSearch = () => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename="imms_all_features_export.csv"
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((featureObj, featureIndex) => (
-                    <button
-                      key={`im-feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      <span>
-                        Feature {featureIndex + 1} | m/z{" "}
-                        {formatFeatureNumber(featureObj.feature?.mzValue, 4)} |
-                        CCS {formatFeatureNumber(featureObj.feature?.ccsValue, 2)}
-                      </span>
-                      {featureObj.detectedAdduct && (
-                        <span className="feature-tab-detected">
-                          Detected: {featureObj.detectedAdduct}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adducts.length}
+                    totalAdductCount={submittedAdducts.length}
                     detectedLabel={activeFeatureView.detectedAdduct}
                     filename={`imms_feature_${activeFeatureIndex + 1}_export.csv`}
                   />
@@ -418,7 +512,8 @@ const ImMsSearch = () => {
 
                   {activeFeatureView.displayGroups.map((group) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
                       detected={group.detected}

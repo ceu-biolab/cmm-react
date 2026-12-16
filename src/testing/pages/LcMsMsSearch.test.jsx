@@ -89,6 +89,13 @@ describe("LcMsMsSearch", () => {
           minMatchedPeaks: 3,
           removePrecursorPeak: false,
           metaboliteType: "ALL",
+          toleranceFragments: 30,
+          toleranceModeFragments: "PPM",
+          fragmentsMZsIntensitiesList: expect.arrayContaining([
+            expect.objectContaining({
+              precursorMz: 132.101905,
+            }),
+          ]),
           databases: ["HMDB", "LIPIDMAPS", "KEGG", "INHOUSE", "FAHFA"],
           experimentParameters: {
             ionMode: "POSITIVE",
@@ -104,10 +111,13 @@ describe("LcMsMsSearch", () => {
       name: /\[M\+H\]\+ \(1 compound\)/i,
     });
     expect(groupButton).toBeInTheDocument();
+    expect(groupButton).toHaveAttribute("aria-expanded", "true");
 
-    await user.click(groupButton);
     expect(
       screen.getByRole("columnheader", { name: "Matched Peaks" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Precursor m/z Error (ppm)" })
     ).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "6" })).toBeInTheDocument();
   });

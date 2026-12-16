@@ -10,8 +10,12 @@ import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx
 import MirroredSpectrum from "../../components/search/MirroredSpectrum.jsx";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup.jsx";
 import ResultsSummary from "../../components/search/ResultsSummary.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import FeatureTabsBar from "../../components/search/FeatureTabsBar.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import {
+  buildFeatureExportGroups,
   buildFeatureSummaryResults,
   buildGroupedResultsView,
   countMatchedGroups,
@@ -31,7 +35,9 @@ import {
   CID_ENERGY_OPTIONS,
   DEFAULT_CHROMATOGRAPHY_MODE,
   DEFAULT_CID_ENERGY,
+  DEFAULT_FRAGMENT_MZ_TOLERANCE,
   DEFAULT_MODIFIER_TYPE,
+  DEFAULT_MZ_TOLERANCE,
   DEFAULT_SCORE_TYPE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
@@ -53,27 +59,9 @@ import {
 const firstDefined = (...values) =>
   values.find((value) => value !== undefined && value !== null);
 
-const normalizePeaks = (peaks) => {
-  if (!Array.isArray(peaks) || peaks.length === 0) {
-    return [];
-  }
-
-  const maxIntensity = peaks.reduce((max, peak) => {
-    const intensity = Number(peak?.intensity) || 0;
-    return Math.max(max, intensity);
-  }, 0);
-
-  if (!maxIntensity) {
-    return peaks.map((peak) => ({
-      mz: peak?.mz,
-      intensity: 0,
-    }));
-  }
-
-  return peaks.map((peak) => ({
-    mz: peak?.mz,
-    intensity: (Number(peak?.intensity) || 0) / maxIntensity,
-  }));
+const FIELD_KEY_MAP = {
+  precursorIonMZs: "precursorIonMZValues",
+  fragmentsMZsIntensitiesList: "spectraBlocks",
 };
 
 const buildDemoSpectra = () => [
@@ -202,16 +190,14 @@ const groupHitsByAdduct = (hits, featureIndex) =>
       const adduct = hit?.adduct || hit?.adductString || "Unknown";
 
       if (!acc[adduct]) {
-        acc[adduct] = {
-          adduct,
-          compounds: [],
-        };
+        acc[adduct] = { adduct, compounds: [] };
       }
 
       const compound = hit?.compound || hit?.annotation?.compound || hit || {};
 
       acc[adduct].compounds.push({
         ...compound,
+        adduct,
         scores: firstDefined(hit?.scores, compound?.scores),
         finalScore: firstDefined(
           hit?.finalScore,
@@ -332,14 +318,6 @@ const normalizeFeatureResults = (rawResults, formattedData) => {
   });
 };
 
-const postLcMsMsSearch = async (formattedData) => {
-  return axios.post(
-    `${import.meta.env.VITE_API_URL}lcmsms-search`,
-    formattedData,
-    { headers: { "Content-Type": "application/json" } }
-  );
-};
-
 const formatFeatureNumber = (value, digits = 4) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed.toFixed(digits) : "N/A";
@@ -350,10 +328,10 @@ const LcMsMsSearch = () => {
     precursorIonMZValues: "",
     rtValues: "",
     spectraBlocks: "",
-    tolerancePrecursorIon: "",
+    tolerancePrecursorIon: DEFAULT_MZ_TOLERANCE,
     toleranceModePrecursorIon: "PPM",
-    toleranceFragments: "100",
-    toleranceModeFragments: "MDA",
+    toleranceFragments: DEFAULT_FRAGMENT_MZ_TOLERANCE,
+    toleranceModeFragments: "PPM",
     ionizationMode: "POSITIVE",
     adducts: [],
     formulaType: DEFAULT_CHEMICAL_ALPHABET,
@@ -372,22 +350,42 @@ const LcMsMsSearch = () => {
 
   const [formState, setFormState] = useState(createInitialFormState);
   const [results, setResults] = useState([]);
+  const [submittedMeta, setSubmittedMeta] = useState({
+    adducts: [],
+    scoreType: DEFAULT_SCORE_TYPE,
+    toleranceFragments: 30,
+    toleranceModeFragments: "PPM",
+  });
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
   const [activeFeatureIndex, setActiveFeatureIndex] = useState(0);
   const [selectedMatchByFeature, setSelectedMatchByFeature] = useState({});
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
+    setFormError(null);
+    setFieldErrors({});
     const spectra = buildDemoSpectra();
 
     setFormState({
       precursorIonMZValues: serializeNumberListForInput([132.101905, 287.236]),
       rtValues: serializeNumberListForInput([5.2, 6.8]),
       spectraBlocks: serializeSpectraBlocksForInput(spectra),
-      tolerancePrecursorIon: 10.0,
+      tolerancePrecursorIon: "10",
       toleranceModePrecursorIon: "PPM",
-      toleranceFragments: 100.0,
-      toleranceModeFragments: "MDA",
+      toleranceFragments: "30",
+      toleranceModeFragments: "PPM",
       ionizationMode: "POSITIVE",
       adducts: ["[M+H]+"],
       formulaType: "CHNOPS",
@@ -411,14 +409,13 @@ const LcMsMsSearch = () => {
     setShowResults(false);
     setActiveFeatureIndex(0);
     setSelectedMatchByFeature({});
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (type === "checkbox") {
       if (name === "databases") {
@@ -432,70 +429,87 @@ const LcMsMsSearch = () => {
       return;
     }
 
-    setFormState((prev) => ({ ...prev, [name]: value }));
+    setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const validateFeatureInputs = () => {
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
     const mzValues = parseNumberList(formState.precursorIonMZValues);
     const rtValues = parseNumberList(formState.rtValues);
     const spectra = parseSpectrumBlockList(formState.spectraBlocks);
+    const nextErrors = {};
 
     if (mzValues.invalids.length) {
-      throw new Error(
-        `Invalid precursor m/z entries: ${mzValues.invalids.join(", ")}`
-      );
+      nextErrors.precursorIonMZValues = `Invalid precursor m/z entries: ${mzValues.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!mzValues.values.length) {
+      nextErrors.precursorIonMZValues =
+        "Enter at least one precursor ion experimental m/z value.";
+    } else if (mzValues.values.some((v) => v <= 0)) {
+      nextErrors.precursorIonMZValues =
+        "All precursor m/z values must be greater than 0.";
     }
 
     if (rtValues.invalids.length) {
-      throw new Error(`Invalid RT entries: ${rtValues.invalids.join(", ")}`);
+      nextErrors.rtValues = `Invalid RT entries: ${rtValues.invalids
+        .slice(0, 4)
+        .join(", ")}`;
+    } else if (!rtValues.values.length) {
+      nextErrors.rtValues = "Enter at least one retention time.";
+    } else if (rtValues.values.some((v) => v < 0)) {
+      nextErrors.rtValues = "Retention times cannot be negative.";
     }
 
     if (spectra.invalids.length) {
-      throw new Error(`Invalid spectrum entries: ${spectra.invalids.join(", ")}`);
+      nextErrors.spectraBlocks = `Invalid spectrum entries: ${spectra.invalids
+        .slice(0, 3)
+        .join(", ")}`;
+    } else if (!spectra.spectra.length) {
+      nextErrors.spectraBlocks =
+        "Enter at least one MS/MS fragment spectrum block.";
     }
 
-    if (!mzValues.values.length) {
-      throw new Error("Provide at least one precursor ion m/z value.");
+    if (!nextErrors.precursorIonMZValues) {
+      if (
+        !nextErrors.rtValues &&
+        rtValues.values.length !== mzValues.values.length
+      ) {
+        nextErrors.rtValues = `Entered ${rtValues.values.length} RT values for ${mzValues.values.length} features — counts must match.`;
+      }
+      if (
+        !nextErrors.spectraBlocks &&
+        spectra.spectra.length !== mzValues.values.length
+      ) {
+        nextErrors.spectraBlocks = `Entered ${spectra.spectra.length} spectra blocks for ${mzValues.values.length} features — counts must match.`;
+      }
     }
 
-    if (
-      mzValues.values.length !== rtValues.values.length ||
-      mzValues.values.length !== spectra.spectra.length
-    ) {
-      throw new Error(
-        "Precursor m/z values, RT values, and spectrum blocks must have the same number of features."
-      );
-    }
+    const precTolErr = validateToleranceValue(
+      formState.tolerancePrecursorIon,
+      formState.toleranceModePrecursorIon
+    );
+    if (precTolErr) nextErrors.tolerancePrecursorIon = precTolErr;
 
-    return {
-      precursorIonMZValues: mzValues.values,
-      rtValues: rtValues.values,
-      fragmentsMZsIntensitiesList: spectra.spectra,
-    };
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    let featurePayload;
-    try {
-      featurePayload = validateFeatureInputs();
-    } catch (error) {
-      alert(error.message);
-      return;
-    }
+    const fragTolErr = validateToleranceValue(
+      formState.toleranceFragments,
+      formState.toleranceModeFragments
+    );
+    if (fragTolErr) nextErrors.toleranceFragments = fragTolErr;
 
     const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
     if (
       formState.scoreThreshold !== "" &&
       (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
     ) {
-      alert("Score threshold must be a number between 0 and 1.");
-      return;
+      nextErrors.scoreThreshold =
+        "Score threshold must be a number between 0 and 1.";
     }
 
     const minMatchedPeaks = parseOptionalFlexibleNumber(
@@ -507,11 +521,42 @@ const LcMsMsSearch = () => {
         !Number.isInteger(minMatchedPeaks) ||
         minMatchedPeaks < 1)
     ) {
-      alert("Minimum matched peaks must be an integer greater than or equal to 1.");
+      nextErrors.minMatchedPeaks =
+        "Minimum matched peaks must be an integer greater than or equal to 1.";
+    }
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors, {
+        fieldLabels: {
+          precursorIonMZValues: "Precursor Ion Experimental m/z Values",
+          spectraBlocks: "MS/MS Spectra",
+        },
+      });
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
+
+    const adductsSnapshot = [...formState.adducts];
+    const scoreTypeSnapshot = formState.scoreType;
+    const fragTolSnapshot = parseFlexibleNumber(formState.toleranceFragments);
+    const fragTolModeSnapshot = formState.toleranceModeFragments;
+
+    const fragmentsWithPrecursor = spectra.spectra.map((spectrum, index) => ({
+      precursorMz: mzValues.values[index],
+      peaks: spectrum.peaks,
+    }));
 
     const formattedData = {
       CIDEnergy: formState.CIDEnergy,
@@ -519,19 +564,18 @@ const LcMsMsSearch = () => {
         formState.tolerancePrecursorIon
       ),
       toleranceModePrecursorIon: formState.toleranceModePrecursorIon,
-      toleranceFragments: parseFlexibleNumber(formState.toleranceFragments),
-      toleranceModeFragments: formState.toleranceModeFragments,
+      toleranceFragments: fragTolSnapshot,
+      toleranceModeFragments: fragTolModeSnapshot,
       ionizationMode: formState.ionizationMode,
-      adducts: formState.adducts,
-      precursorIonMZValues: featurePayload.precursorIonMZValues,
-      fragmentsMZsIntensitiesList:
-        featurePayload.fragmentsMZsIntensitiesList,
-      scoreType: formState.scoreType,
+      adducts: adductsSnapshot,
+      precursorIonMZValues: mzValues.values,
+      fragmentsMZsIntensitiesList: fragmentsWithPrecursor,
+      scoreType: scoreTypeSnapshot,
       ...(scoreThreshold !== null ? { scoreThreshold } : {}),
       ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
       removePrecursorPeak: formState.removePrecursorPeak,
       spectrumSource: formState.spectrumSource,
-      rtValues: featurePayload.rtValues,
+      rtValues: rtValues.values,
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
         formState.deuterium
@@ -546,12 +590,17 @@ const LcMsMsSearch = () => {
       },
     };
 
-    console.log("Sending to backend:", formattedData);
-
     try {
-      const response = await postLcMsMsSearch(formattedData);
+      const response = await axios.post(
+        `${import.meta.env.VITE_API_URL}lcmsms-search`,
+        formattedData,
+        { headers: { "Content-Type": "application/json" } }
+      );
       const rawResults = response.data || {};
-      const normalizedFeatures = normalizeFeatureResults(rawResults, formattedData);
+      const normalizedFeatures = normalizeFeatureResults(
+        rawResults,
+        formattedData
+      );
       const nextSelectedMatchByFeature = {};
 
       normalizedFeatures.forEach((feature, featureIndex) => {
@@ -565,12 +614,27 @@ const LcMsMsSearch = () => {
       });
 
       setResults(normalizedFeatures);
+      setSubmittedMeta({
+        adducts: adductsSnapshot,
+        scoreType: scoreTypeSnapshot,
+        toleranceFragments: fragTolSnapshot,
+        toleranceModeFragments: fragTolModeSnapshot,
+      });
       setActiveFeatureIndex(0);
       setSelectedMatchByFeature(nextSelectedMatchByFeature);
+      setSearchRunId((id) => id + 1);
       setShowResults(true);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run LC-MS/MS search",
+        fieldKeyMap: FIELD_KEY_MAP,
+        fieldLabels: {
+          precursorIonMZValues: "Precursor Ion Experimental m/z Values",
+          spectraBlocks: "MS/MS Spectra",
+        },
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
@@ -579,7 +643,7 @@ const LcMsMsSearch = () => {
   const activeFeature = results[activeFeatureIndex] || null;
   const activeFeatureView = buildGroupedResultsView(
     activeFeature?.adductGroups,
-    formState.adducts,
+    submittedMeta.adducts,
     {
       labelKey: "adduct",
       compoundsKey: "compounds",
@@ -591,6 +655,15 @@ const LcMsMsSearch = () => {
     getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
     getFeatureCompounds: (feature) =>
       flattenGroupCompounds(feature.adductGroups, "compounds"),
+  });
+  const allFeaturesExportGroups = buildFeatureExportGroups(results, {
+    getFeatureLabel: (_, featureIndex) => `Feature ${featureIndex + 1}`,
+    getFeatureCompounds: (feature) =>
+      flattenGroupCompounds(feature.adductGroups, "compounds"),
+    getFeatureMeta: (feature) => ({
+      experimentalMz: feature.precursorIonMZ,
+      experimentalRt: feature.rtValue,
+    }),
   });
   const matchedFeatureCount = countMatchedGroups(allFeaturesSummaryResults);
 
@@ -645,6 +718,26 @@ const LcMsMsSearch = () => {
     }));
   };
 
+  const scoreColumnLabel =
+    submittedMeta.scoreType === "MODIFIED_COSINE"
+      ? "Modified Cosine Score"
+      : "MS/MS Cosine Score";
+
+  const exportLabelOverrides = {
+    finalScore: "LC Score",
+    massErrorPpm: "Precursor m/z Error (ppm)",
+    msmsCosineScore: scoreColumnLabel,
+  };
+
+  const featureTabItems = results.map((feature, featureIndex) => ({
+    key: `lcmsms-feature-tab-${featureIndex}`,
+    label: `Feature ${featureIndex + 1} | m/z ${formatFeatureNumber(
+      feature.precursorIonMZ,
+      4
+    )} | RT ${formatFeatureNumber(feature.rtValue, 2)} min`,
+    matchCount: flattenGroupCompounds(feature.adductGroups, "compounds").length,
+  }));
+
   return (
     <div className="page">
       {loading && (
@@ -658,31 +751,38 @@ const LcMsMsSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-search-flow">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextBoxInput
               label="Precursor Ion Experimental m/z Values"
               name="precursorIonMZValues"
               value={formState.precursorIonMZValues}
               onChange={handleChange}
+              required
+              error={fieldErrors.precursorIonMZValues}
             />
 
             <TextBoxInput
-              label="RT Values"
+              label="Retention Times (min)"
               name="rtValues"
               value={formState.rtValues}
               onChange={handleChange}
+              required
+              error={fieldErrors.rtValues}
             />
 
             <TextBoxInput
-              label="MS/MS Spectra"
+              label="MS/MS Spectra (m/z:intensity)"
               name="spectraBlocks"
               value={formState.spectraBlocks}
               onChange={handleChange}
               validationMode="compositeSpectrum"
+              required
+              error={fieldErrors.spectraBlocks}
+              helperText="Separate feature spectra with a blank line."
             />
 
             <ToleranceRadio
@@ -693,6 +793,8 @@ const LcMsMsSearch = () => {
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="tolerancePrecursorIon"
               modeName="toleranceModePrecursorIon"
+              required
+              error={fieldErrors.tolerancePrecursorIon}
             />
 
             <ToleranceRadio
@@ -703,6 +805,8 @@ const LcMsMsSearch = () => {
               mzToleranceMode={formState.toleranceModeFragments}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               onChange={handleChange}
+              required
+              error={fieldErrors.toleranceFragments}
             />
 
             <GroupRadio
@@ -714,7 +818,7 @@ const LcMsMsSearch = () => {
             />
 
             <GroupRadio
-              label="Ionization Voltage"
+              label="Collision Energy (CID)"
               name="CIDEnergy"
               value={formState.CIDEnergy}
               options={CID_ENERGY_OPTIONS}
@@ -736,6 +840,7 @@ const LcMsMsSearch = () => {
               onChange={handleChange}
               placeholder="0.5"
               type="number"
+              error={fieldErrors.scoreThreshold}
             />
 
             <TextInput
@@ -745,9 +850,10 @@ const LcMsMsSearch = () => {
               onChange={handleChange}
               placeholder="3"
               type="number"
+              error={fieldErrors.minMatchedPeaks}
             />
 
-            <div className="form-checkbox-field">
+            <div className="form-checkbox-field field-group">
               <label className="inner-column-label">Precursor Filtering</label>
               <label className="form-checkbox-label">
                 <input
@@ -805,6 +911,8 @@ const LcMsMsSearch = () => {
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}
               onChange={handleChange}
+              required
+              error={fieldErrors.databases}
             />
 
             <GroupRadio
@@ -820,28 +928,30 @@ const LcMsMsSearch = () => {
               onSelectionChange={handleAdductsChange}
               ionizationMode={formState.ionizationMode}
               name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {showResults && (
           <div className="results-div">
@@ -849,41 +959,99 @@ const LcMsMsSearch = () => {
               <>
                 <ResultsSummary
                   results={allFeaturesSummaryResults}
+                  exportGroups={allFeaturesExportGroups}
                   matchedAdductCount={matchedFeatureCount}
                   totalAdductCount={results.length}
                   progressLabel="Features with matches"
                   filename="lcmsms_all_features_export.csv"
                   hiddenExportKeys={["score"]}
+                  exportLabelOverrides={exportLabelOverrides}
                 />
 
-                <div className="feature-tabs" role="tablist">
-                  {results.map((feature, featureIndex) => (
-                    <button
-                      key={`lcmsms-feature-tab-${featureIndex}`}
-                      type="button"
-                      className={`feature-tab ${
-                        featureIndex === activeFeatureIndex ? "active" : ""
-                      }`}
-                      onClick={() => setActiveFeatureIndex(featureIndex)}
-                    >
-                      Feature {featureIndex + 1} | m/z{" "}
-                      {formatFeatureNumber(feature.precursorIonMZ, 4)} | RT{" "}
-                      {formatFeatureNumber(feature.rtValue, 2)}
-                    </button>
-                  ))}
-                </div>
+                <FeatureTabsBar
+                  items={featureTabItems}
+                  activeIndex={activeFeatureIndex}
+                  onSelect={setActiveFeatureIndex}
+                />
 
                 <div className="feature-tab-panel">
+                  {selectedMatch?.spectrum?.peaks?.length > 0 &&
+                  activeFeature?.experimentalSpectrum?.peaks?.length > 0 ? (
+                    <div className="spectrum-graph-wrapper">
+                      <MirroredSpectrum
+                        title={
+                          selectedMatch?.compoundName
+                            ? `Feature ${
+                                activeFeatureIndex + 1
+                              }: Experimental vs ${selectedMatch.compoundName}`
+                            : selectedMatch?.compoundId
+                            ? `Feature ${
+                                activeFeatureIndex + 1
+                              }: Experimental vs ${selectedMatch.compoundId}`
+                            : `Feature ${
+                                activeFeatureIndex + 1
+                              }: Experimental vs Match`
+                        }
+                        experimentalPeaks={
+                          activeFeature.experimentalSpectrum.peaks
+                        }
+                        compoundPeaks={selectedMatch.spectrum.peaks}
+                        precursorMz={activeFeature.precursorIonMZ}
+                        mzTolerance={submittedMeta.toleranceFragments}
+                        mzToleranceMode={submittedMeta.toleranceModeFragments}
+                        selectorOptions={allMatches.map((compound, index) => ({
+                          value: compound?.msmsId ?? index,
+                          label: [
+                            compound?.compoundName ||
+                              compound?.compoundId ||
+                              `Match ${index + 1}`,
+                            compound?.spectrumSource,
+                          ]
+                            .filter(Boolean)
+                            .join(" | "),
+                        }))}
+                        selectedOptionIndex={selectedMatchIndex}
+                        onSelectOption={(index) =>
+                          setSelectedMatchId(allMatches[index]?.msmsId ?? null)
+                        }
+                        selectorAriaLabel="Select LC-MS/MS match"
+                      />
+                    </div>
+                  ) : (
+                    activeFeature?.experimentalSpectrum && (
+                      <div className="spectrum-graph-wrapper">
+                        <SpectrumGraph
+                          title={`Feature ${
+                            activeFeatureIndex + 1
+                          } Experimental Spectrum`}
+                          peaks={activeFeature.experimentalSpectrum.peaks}
+                          precursorMz={activeFeature.precursorIonMZ}
+                        />
+                      </div>
+                    )
+                  )}
+
                   <ResultsSummary
                     results={activeFeatureView.summaryResults}
                     matchedAdductCount={activeFeatureView.matchedGroupCount}
-                    totalAdductCount={formState.adducts.length}
+                    totalAdductCount={submittedMeta.adducts.length}
                     filename={`lcmsms_feature_${activeFeatureIndex + 1}_export.csv`}
                     hiddenExportKeys={["score"]}
+                    exportLabelOverrides={exportLabelOverrides}
                   />
 
+                  <p className="results-scientific-note">
+                    LC Score reflects LC ionization, adduct-relation, and
+                    retention-time rules independently of the MS/MS spectral
+                    score. Only the highest-scoring library spectrum per
+                    compound is shown.
+                  </p>
+
                   {activeFeatureView.hasCompounds && (
-                    <p className="compare-hint">Click row to compare spectra.</p>
+                    <p className="compare-hint">
+                      Click any row below to compare experimental and library
+                      MS/MS spectra above.
+                    </p>
                   )}
                   {!activeFeatureView.hasCompounds && (
                     <p className="no-results">
@@ -891,12 +1059,22 @@ const LcMsMsSearch = () => {
                     </p>
                   )}
 
-                  {activeFeatureView.displayGroups.map((group) => (
+                  {activeFeatureView.displayGroups.map((group, groupIndex) => (
                     <ResultsDropdownGroup
-                      key={`${activeFeatureIndex}-${group.adduct}`}
+                      key={`${searchRunId}-${activeFeatureIndex}-${group.adduct}`}
+                      resetKey={`${searchRunId}-${activeFeatureIndex}`}
                       adduct={group.adduct}
                       compounds={group.compounds}
+                      defaultOpen={groupIndex === 0}
                       tableProps={{
+                        columnLabelOverrides: {
+                          finalScore: "LC Score",
+                          massErrorPpm: "Precursor m/z Error (ppm)",
+                        },
+                        columnTooltipOverrides: {
+                          finalScore:
+                            "LC-only Drools score (ionization, adduct-relation, and RT rules). Does not include the MS/MS cosine score.",
+                        },
                         extraColumns: [
                           {
                             header: "Spectrum Source",
@@ -904,14 +1082,14 @@ const LcMsMsSearch = () => {
                             always: true,
                           },
                           {
-                            header: "MS/MS Cosine Score",
+                            header: scoreColumnLabel,
                             key: "msmsCosineScore",
                             type: "number",
                             digits: 4,
                             always: true,
                           },
                           {
-                            header: "Collision Energy",
+                            header: "Collision Energy (eV)",
                             key: "collisionEnergy",
                             type: "number",
                             digits: 2,
@@ -938,53 +1116,6 @@ const LcMsMsSearch = () => {
               <p className="no-results">No features returned.</p>
             )}
           </div>
-        )}
-
-        {selectedMatch?.spectrum?.peaks?.length > 0 &&
-        activeFeature?.experimentalSpectrum?.peaks?.length > 0 ? (
-          <div className="spectrum-graph-wrapper">
-            <MirroredSpectrum
-              title={
-                selectedMatch?.compoundName
-                  ? `Feature ${activeFeatureIndex + 1}: Experimental vs ${
-                      selectedMatch.compoundName
-                    }`
-                  : selectedMatch?.compoundId
-                  ? `Feature ${activeFeatureIndex + 1}: Experimental vs ${
-                      selectedMatch.compoundId
-                    }`
-                  : `Feature ${activeFeatureIndex + 1}: Experimental vs Match`
-              }
-              experimentalPeaks={activeFeature.experimentalSpectrum.peaks}
-              compoundPeaks={selectedMatch.spectrum.peaks}
-              selectorOptions={allMatches.map((compound, index) => ({
-                value: compound?.msmsId ?? index,
-                label: [
-                  compound?.compoundName ||
-                    compound?.compoundId ||
-                    `Match ${index + 1}`,
-                  compound?.spectrumSource,
-                ]
-                  .filter(Boolean)
-                  .join(" | "),
-              }))}
-              selectedOptionIndex={selectedMatchIndex}
-              onSelectOption={(index) =>
-                setSelectedMatchId(allMatches[index]?.msmsId ?? null)
-              }
-              selectorAriaLabel="Select LC-MS/MS match"
-            />
-          </div>
-        ) : (
-          activeFeature?.experimentalSpectrum && (
-            <div className="spectrum-graph-wrapper">
-              <h3>Feature {activeFeatureIndex + 1} Experimental Spectrum</h3>
-              <SpectrumGraph
-                peaks={normalizePeaks(activeFeature.experimentalSpectrum.peaks)}
-                precursorMz={activeFeature.precursorIonMZ}
-              />
-            </div>
-          )
         )}
       </div>
     </div>

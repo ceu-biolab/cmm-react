@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import TextInput from "../../components/search/TextInput.jsx";
 import TextBoxInput from "../../components/search/TextBoxInput.jsx";
@@ -10,7 +10,9 @@ import DatabasesCheckboxes from "../../components/search/DatabasesCheckboxes.jsx
 import MirroredSpectrum from "../../components/search/MirroredSpectrum.jsx";
 import ResultsDropdownGroup from "../../components/search/ResultsDropdownGroup.jsx";
 import ResultsSummary from "../../components/search/ResultsSummary.jsx";
-import { formatApiError } from "../../utils/apiError";
+import FormErrorBanner from "../../components/search/FormErrorBanner.jsx";
+import { buildValidationError, parseApiError } from "../../utils/apiError";
+import { validateToleranceValue } from "../../utils/toleranceValidation";
 import { buildGroupedResultsView } from "../../utils/resultsSummary";
 import {
   CHEMICAL_ALPHABET_OPTIONS,
@@ -24,6 +26,8 @@ import {
 import {
   CID_ENERGY_OPTIONS,
   DEFAULT_CID_ENERGY,
+  DEFAULT_FRAGMENT_MZ_TOLERANCE,
+  DEFAULT_MZ_TOLERANCE,
   DEFAULT_SCORE_TYPE,
   IONIZATION_MODE_OPTIONS,
   METABOLITE_TYPE_OPTIONS,
@@ -38,35 +42,19 @@ import {
   serializePeakListForInput,
 } from "../../utils/numberParsing";
 
-const normalizePeaks = (peaks) => {
-  if (!Array.isArray(peaks) || peaks.length === 0) {
-    return [];
-  }
-  const maxIntensity = peaks.reduce((max, peak) => {
-    const intensity = Number(peak?.intensity) || 0;
-    return Math.max(max, intensity);
-  }, 0);
-
-  if (!maxIntensity) {
-    return peaks.map((peak) => ({
-      mz: peak?.mz,
-      intensity: 0,
-    }));
-  }
-
-  return peaks.map((peak) => ({
-    mz: peak?.mz,
-    intensity: (Number(peak?.intensity) || 0) / maxIntensity,
-  }));
+const FIELD_KEY_MAP = {
+  precursorIonMZ: "precursorIonMz",
+  fragmentsMZsIntensities: "fragmentsMZsIntensities.peaks",
+  "fragmentsMZsIntensities.peaks": "fragmentsMZsIntensities.peaks",
 };
 
 const MsMsSearch = () => {
   const createInitialFormState = () => ({
     CIDEnergy: DEFAULT_CID_ENERGY,
     precursorIonMz: "",
-    tolerancePrecursorIon: "",
+    tolerancePrecursorIon: DEFAULT_MZ_TOLERANCE,
     toleranceModePrecursorIon: "PPM",
-    toleranceFragments: "30",
+    toleranceFragments: DEFAULT_FRAGMENT_MZ_TOLERANCE,
     toleranceModeFragments: "PPM",
     ionizationMode: "POSITIVE",
     adducts: [],
@@ -86,18 +74,49 @@ const MsMsSearch = () => {
   });
 
   const [formState, setFormState] = useState(createInitialFormState);
-
   const [results, setResults] = useState(null);
+  const [submittedMeta, setSubmittedMeta] = useState({
+    adducts: [],
+    scoreType: DEFAULT_SCORE_TYPE,
+    toleranceFragments: 30,
+    toleranceModeFragments: "PPM",
+  });
+  const [searchRunId, setSearchRunId] = useState(0);
   const [loading, setLoading] = useState(false);
   const [selectedMatchId, setSelectedMatchId] = useState(null);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const loadDemoData = () => {
-    const demo = {
+    setFormError(null);
+    setFieldErrors({});
+    const demoPeaks = [
+      { mz: 41.305, intensity: 100.0 },
+      { mz: 44.161, intensity: 64.873 },
+      { mz: 45.378, intensity: 17.722 },
+      { mz: 55.961, intensity: 44.937 },
+      { mz: 57.303, intensity: 42.089 },
+      { mz: 58.388, intensity: 10.206 },
+      { mz: 69.072, intensity: 33.544 },
+      { mz: 85.977, intensity: 43.354 },
+      { mz: 132.064, intensity: 9.494 },
+    ];
+
+    setFormState({
       CIDEnergy: "HIGH",
-      precursorIonMZ: 132.101905,
-      tolerancePrecursorIon: 10.0,
+      precursorIonMz: "132.101905",
+      tolerancePrecursorIon: "10",
       toleranceModePrecursorIon: "PPM",
-      toleranceFragments: 30.0,
+      toleranceFragments: "30",
       toleranceModeFragments: "PPM",
       ionizationMode: "POSITIVE",
       adducts: ["[M+H]+"],
@@ -106,65 +125,28 @@ const MsMsSearch = () => {
       databases: DEFAULT_DATABASES,
       metaboliteType: "ALL",
       fragmentsMZsIntensities: {
-        precursorMz: 132.101905,
-        peaks: [
-          { mz: 41.305, intensity: 100.0 },
-          { mz: 44.161, intensity: 64.873 },
-          { mz: 45.378, intensity: 17.722 },
-          { mz: 55.961, intensity: 44.937 },
-          { mz: 57.303, intensity: 42.089 },
-          { mz: 58.388, intensity: 10.206 },
-          { mz: 69.072, intensity: 33.544 },
-          { mz: 85.977, intensity: 43.354 },
-          { mz: 132.064, intensity: 9.494 },
-        ],
+        precursorMz: "132.101905",
+        peaks: serializePeakListForInput(demoPeaks),
       },
       scoreType: "COSINE",
       scoreThreshold: "0.5",
       minMatchedPeaks: "3",
       removePrecursorPeak: false,
       spectrumSource: "experimental",
-    };
-
-    const peaksString = serializePeakListForInput(
-      demo.fragmentsMZsIntensities.peaks
-    );
-
-    setFormState({
-      CIDEnergy: demo.CIDEnergy,
-      precursorIonMz: demo.precursorIonMZ,
-      tolerancePrecursorIon: demo.tolerancePrecursorIon,
-      toleranceModePrecursorIon: demo.toleranceModePrecursorIon,
-      toleranceFragments: demo.toleranceFragments,
-      toleranceModeFragments: demo.toleranceModeFragments,
-      ionizationMode: demo.ionizationMode,
-      adducts: demo.adducts,
-      formulaType: demo.formulaType,
-      deuterium: demo.deuterium,
-      databases: demo.databases,
-      metaboliteType: demo.metaboliteType,
-      fragmentsMZsIntensities: {
-        precursorMz: demo.fragmentsMZsIntensities.precursorMz,
-        peaks: peaksString,
-      },
-      scoreType: demo.scoreType,
-      scoreThreshold: demo.scoreThreshold,
-      minMatchedPeaks: demo.minMatchedPeaks,
-      removePrecursorPeak: demo.removePrecursorPeak,
-      spectrumSource: demo.spectrumSource,
     });
   };
 
   const clearInput = () => {
     setFormState(createInitialFormState());
+    setResults(null);
+    setSelectedMatchId(null);
+    setFormError(null);
+    setFieldErrors({});
   };
 
-  useEffect(() => {
-    console.log("Updated searchData:", formState);
-  }, [formState]);
-
-  const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+  const handleChange = (event) => {
+    const { name, value, type, checked } = event.target;
+    clearFieldError(name);
 
     if (name === "precursorIonMz") {
       setFormState((prev) => ({
@@ -190,34 +172,69 @@ const MsMsSearch = () => {
       return;
     }
 
-    setFormState((prev) => ({ ...prev, [name]: value }));
+    setFormState((prev) => ({ ...prev, [name]: value ?? "" }));
   };
 
   const handleAdductsChange = (adducts) => {
+    clearFieldError("adducts");
     setFormState((prev) => ({ ...prev, adducts }));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleNestedChange = (event) => {
+    const { name, value } = event.target;
+    clearFieldError(name);
+    const [parent, child] = name.split(".");
 
+    setFormState((prev) => ({
+      ...prev,
+      [parent]: {
+        ...prev[parent],
+        [child]: value,
+      },
+    }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    const precursorVal = parseFlexibleNumber(formState.precursorIonMz);
     const { peaks: peaksArray, invalids } = parsePeakList(
       formState.fragmentsMZsIntensities.peaks
     );
+    const nextErrors = {};
+
+    if (precursorVal === null || precursorVal <= 0) {
+      nextErrors.precursorIonMz =
+        "Enter a valid positive precursor experimental m/z.";
+    }
 
     if (invalids.length) {
-      alert(
-        "MS/MS peak list must use m/z:intensity peaks separated by new lines or semicolons."
-      );
-      return;
+      nextErrors["fragmentsMZsIntensities.peaks"] =
+        "MS/MS peak list must use m/z:intensity peaks separated by new lines or semicolons.";
+    } else if (!peaksArray.length) {
+      nextErrors["fragmentsMZsIntensities.peaks"] =
+        "Enter at least one m/z:intensity fragment peak.";
     }
+
+    const precTolErr = validateToleranceValue(
+      formState.tolerancePrecursorIon,
+      formState.toleranceModePrecursorIon
+    );
+    if (precTolErr) nextErrors.tolerancePrecursorIon = precTolErr;
+
+    const fragTolErr = validateToleranceValue(
+      formState.toleranceFragments,
+      formState.toleranceModeFragments
+    );
+    if (fragTolErr) nextErrors.toleranceFragments = fragTolErr;
 
     const scoreThreshold = parseOptionalFlexibleNumber(formState.scoreThreshold);
     if (
       formState.scoreThreshold !== "" &&
       (scoreThreshold === null || scoreThreshold < 0 || scoreThreshold > 1)
     ) {
-      alert("Score threshold must be a number between 0 and 1.");
-      return;
+      nextErrors.scoreThreshold =
+        "Score threshold must be a number between 0 and 1.";
     }
 
     const minMatchedPeaks = parseOptionalFlexibleNumber(
@@ -229,21 +246,49 @@ const MsMsSearch = () => {
         !Number.isInteger(minMatchedPeaks) ||
         minMatchedPeaks < 1)
     ) {
-      alert("Minimum matched peaks must be an integer greater than or equal to 1.");
+      nextErrors.minMatchedPeaks =
+        "Minimum matched peaks must be an integer greater than or equal to 1.";
+    }
+
+    if (!formState.adducts.length) {
+      nextErrors.adducts = "Select at least one adduct.";
+    }
+    if (!formState.databases.length) {
+      nextErrors.databases = "Select at least one database.";
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      const built = buildValidationError(nextErrors, {
+        fieldLabels: {
+          "fragmentsMZsIntensities.peaks": "MS/MS Peak List",
+          precursorIonMz: "Precursor Ion Experimental m/z",
+        },
+      });
+      setFieldErrors(built.fieldErrors);
+      setFormError(built);
       return;
     }
 
+    setFormError(null);
+    setFieldErrors({});
     setLoading(true);
+
+    const adductsSnapshot = [...formState.adducts];
+    const scoreTypeSnapshot = formState.scoreType;
+    const fragTolSnapshot = parseFlexibleNumber(formState.toleranceFragments);
+    const fragTolModeSnapshot = formState.toleranceModeFragments;
 
     const formattedData = {
       CIDEnergy: formState.CIDEnergy,
-      precursorIonMZ: parseFlexibleNumber(formState.precursorIonMz),
-      tolerancePrecursorIon: parseFlexibleNumber(formState.tolerancePrecursorIon),
+      precursorIonMZ: precursorVal,
+      tolerancePrecursorIon: parseFlexibleNumber(
+        formState.tolerancePrecursorIon
+      ),
       toleranceModePrecursorIon: formState.toleranceModePrecursorIon,
-      toleranceFragments: parseFlexibleNumber(formState.toleranceFragments),
-      toleranceModeFragments: formState.toleranceModeFragments,
+      toleranceFragments: fragTolSnapshot,
+      toleranceModeFragments: fragTolModeSnapshot,
       ionizationMode: formState.ionizationMode,
-      adducts: formState.adducts,
+      adducts: adductsSnapshot,
       formulaType: toDeuteriumAwareAlphabet(
         formState.formulaType,
         formState.deuterium
@@ -252,17 +297,15 @@ const MsMsSearch = () => {
       ...(formState.databases.length ? { databases: formState.databases } : {}),
       metaboliteType: formState.metaboliteType,
       fragmentsMZsIntensities: {
-        precursorMz: parseFlexibleNumber(formState.precursorIonMz),
+        precursorMz: precursorVal,
         peaks: peaksArray,
       },
-      scoreType: formState.scoreType,
+      scoreType: scoreTypeSnapshot,
       ...(scoreThreshold !== null ? { scoreThreshold } : {}),
       ...(minMatchedPeaks !== null ? { minMatchedPeaks } : {}),
       removePrecursorPeak: formState.removePrecursorPeak,
       spectrumSource: formState.spectrumSource,
     };
-
-    console.log("Sending to backend:", formattedData);
 
     try {
       const response = await axios.post(
@@ -271,22 +314,16 @@ const MsMsSearch = () => {
         { headers: { "Content-Type": "application/json" } }
       );
 
-      const rawResults = response.data;
-      console.log(rawResults);
-
+      const rawResults = response.data || {};
       const groupedByAdduct = Object.values(
         (rawResults.msmsList || []).reduce((acc, hit) => {
           const adduct = hit.adduct || "Unknown";
-
           if (!acc[adduct]) {
-            acc[adduct] = {
-              adduct,
-              compounds: [],
-            };
+            acc[adduct] = { adduct, compounds: [] };
           }
-
           acc[adduct].compounds.push({
             ...hit.compound,
+            adduct,
             scores: hit.scores,
             msmsCosineScore: hit.msmsCosineScore,
             matchedPeaks: hit.matchedPeaks,
@@ -298,39 +335,40 @@ const MsMsSearch = () => {
             spectrum: hit.spectrum,
             msmsId: hit.msmsId,
           });
-
           return acc;
         }, {})
       );
 
       setResults({
         experimentalSpectrum: rawResults.experimentalSpectrum,
-        precursorMz: rawResults.precursorMz,
+        precursorMz: rawResults.precursorMz ?? precursorVal,
         adductGroups: groupedByAdduct,
       });
+      setSubmittedMeta({
+        adducts: adductsSnapshot,
+        scoreType: scoreTypeSnapshot,
+        toleranceFragments: fragTolSnapshot,
+        toleranceModeFragments: fragTolModeSnapshot,
+      });
+      setSearchRunId((id) => id + 1);
       const firstAvailableMatch = groupedByAdduct
         .flatMap((group) => group.compounds)
         .find((compound) => Array.isArray(compound?.spectrum?.peaks));
       setSelectedMatchId(firstAvailableMatch?.msmsId ?? null);
     } catch (error) {
-      console.error("Error submitting search:", error.response || error);
-      alert(formatApiError(error, { action: "submit your search" }));
+      const parsed = parseApiError(error, {
+        action: "run MS/MS search",
+        fieldKeyMap: FIELD_KEY_MAP,
+        fieldLabels: {
+          "fragmentsMZsIntensities.peaks": "MS/MS Peak List",
+          precursorIonMz: "Precursor Ion Experimental m/z",
+        },
+      });
+      setFieldErrors(parsed.fieldErrors);
+      setFormError(parsed);
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleNestedChange = (e) => {
-    const { name, value } = e.target;
-    const [parent, child] = name.split(".");
-
-    setFormState((prev) => ({
-      ...prev,
-      [parent]: {
-        ...prev[parent],
-        [child]: value,
-      },
-    }));
   };
 
   const allMatches = useMemo(
@@ -375,13 +413,18 @@ const MsMsSearch = () => {
 
   const msmsResultsView = buildGroupedResultsView(
     results?.adductGroups,
-    formState.adducts,
+    submittedMeta.adducts,
     {
       labelKey: "adduct",
       compoundsKey: "compounds",
       fallbackLabel: "Adduct",
     }
   );
+
+  const scoreColumnLabel =
+    submittedMeta.scoreType === "MODIFIED_COSINE"
+      ? "Modified Cosine Score"
+      : "Cosine Score";
 
   const matchedAdductsCount = msmsResultsView.matchedGroupCount;
   const hasMsmsCompounds = msmsResultsView.hasCompounds;
@@ -400,26 +443,30 @@ const MsMsSearch = () => {
       </header>
 
       <div
-        className="page outer-container row"
+        className="page outer-container"
         style={{ cursor: loading ? "wait" : "default" }}
       >
-        <form onSubmit={handleSubmit}>
-          <div className="grid-container-search-flow">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="search-form-grid">
             <TextInput
               label="Precursor Ion Experimental m/z"
               name="precursorIonMz"
               value={formState.precursorIonMz}
               onChange={handleChange}
-              placeholder="Enter m/z value"
+              placeholder="e.g. 132.101905"
               type="number"
+              required
+              error={fieldErrors.precursorIonMz}
             />
 
             <TextBoxInput
-              label="MS/MS Peak List"
+              label="MS/MS Peak List (m/z:intensity)"
               name="fragmentsMZsIntensities.peaks"
               value={formState.fragmentsMZsIntensities.peaks}
               onChange={handleNestedChange}
               validationMode="spectrum"
+              required
+              error={fieldErrors["fragmentsMZsIntensities.peaks"]}
             />
 
             <ToleranceRadio
@@ -430,6 +477,8 @@ const MsMsSearch = () => {
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               inputName="tolerancePrecursorIon"
               modeName="toleranceModePrecursorIon"
+              required
+              error={fieldErrors.tolerancePrecursorIon}
             />
 
             <ToleranceRadio
@@ -440,6 +489,8 @@ const MsMsSearch = () => {
               mzToleranceMode={formState.toleranceModeFragments}
               unitOptions={MZ_TOLERANCE_MODE_OPTIONS}
               onChange={handleChange}
+              required
+              error={fieldErrors.toleranceFragments}
             />
 
             <GroupRadio
@@ -451,7 +502,7 @@ const MsMsSearch = () => {
             />
 
             <GroupRadio
-              label="Ionization Voltage"
+              label="Collision Energy (CID)"
               name="CIDEnergy"
               value={formState.CIDEnergy}
               options={CID_ENERGY_OPTIONS}
@@ -473,6 +524,7 @@ const MsMsSearch = () => {
               onChange={handleChange}
               placeholder="0.5"
               type="number"
+              error={fieldErrors.scoreThreshold}
             />
 
             <TextInput
@@ -482,9 +534,10 @@ const MsMsSearch = () => {
               onChange={handleChange}
               placeholder="3"
               type="number"
+              error={fieldErrors.minMatchedPeaks}
             />
 
-            <div className="form-checkbox-field">
+            <div className="form-checkbox-field field-group">
               <label className="inner-column-label">Precursor Filtering</label>
               <label className="form-checkbox-label">
                 <input
@@ -526,6 +579,8 @@ const MsMsSearch = () => {
             <DatabasesCheckboxes
               selectedDatabases={formState.databases}
               onChange={handleChange}
+              required
+              error={fieldErrors.databases}
             />
 
             <GroupRadio
@@ -541,51 +596,118 @@ const MsMsSearch = () => {
               onSelectionChange={handleAdductsChange}
               ionizationMode={formState.ionizationMode}
               name="adducts"
+              required
+              error={fieldErrors.adducts}
             />
           </div>
 
-          <div className="form-buttons-container center-button">
-            <button type="submit">Submit</button>
-          </div>
-        </form>
+          <FormErrorBanner
+            error={formError}
+            onDismiss={() => setFormError(null)}
+          />
 
-        <div className="align-buttons-container">
-          <div className="other-buttons">
-            <div className="form-buttons-container">
+          <div className="form-actions-bar">
+            <button type="submit" className="btn-primary">
+              Submit
+            </button>
+            <div className="form-secondary-actions">
               <button type="button" onClick={loadDemoData}>
                 Load Demo Data
               </button>
-            </div>
-            <div className="form-buttons-container">
               <button type="button" onClick={clearInput}>
                 Clear Input
               </button>
             </div>
           </div>
-        </div>
+        </form>
 
         {hasMsmsResponse && (
           <div className="results-div">
+            {selectedMatch?.spectrum?.peaks?.length > 0 &&
+            results?.experimentalSpectrum?.peaks?.length > 0 ? (
+              <div className="spectrum-graph-wrapper">
+                <MirroredSpectrum
+                  title={
+                    selectedMatch?.compoundName
+                      ? `Experimental vs ${selectedMatch.compoundName}`
+                      : selectedMatch?.compoundId
+                      ? `Experimental vs ${selectedMatch.compoundId}`
+                      : "Experimental vs Match"
+                  }
+                  experimentalPeaks={results.experimentalSpectrum.peaks}
+                  compoundPeaks={selectedMatch.spectrum.peaks}
+                  precursorMz={results.precursorMz}
+                  mzTolerance={submittedMeta.toleranceFragments}
+                  mzToleranceMode={submittedMeta.toleranceModeFragments}
+                  selectorOptions={allMatches.map((compound, index) => ({
+                    value: compound?.msmsId ?? index,
+                    label: [
+                      compound?.compoundName ||
+                        compound?.compoundId ||
+                        `Match ${index + 1}`,
+                      compound?.spectrumSource,
+                    ]
+                      .filter(Boolean)
+                      .join(" | "),
+                  }))}
+                  selectedOptionIndex={selectedMatchIndex}
+                  onSelectOption={(index) =>
+                    setSelectedMatchId(allMatches[index]?.msmsId ?? null)
+                  }
+                  selectorAriaLabel="Select MS/MS match"
+                />
+              </div>
+            ) : (
+              results?.experimentalSpectrum && (
+                <div className="spectrum-graph-wrapper">
+                  <SpectrumGraph
+                    title="Experimental MS/MS Spectrum"
+                    peaks={results.experimentalSpectrum.peaks}
+                    precursorMz={results.precursorMz}
+                  />
+                </div>
+              )
+            )}
+
             <ResultsSummary
               results={msmsResultsView.summaryResults}
               matchedAdductCount={matchedAdductsCount}
-              totalAdductCount={formState.adducts.length}
+              totalAdductCount={submittedMeta.adducts.length}
               filename="msms_export.csv"
               hiddenExportKeys={["score"]}
+              exportLabelOverrides={{
+                massErrorPpm: "Precursor m/z Error (ppm)",
+                msmsCosineScore: scoreColumnLabel,
+              }}
             />
+
+            <p className="results-scientific-note">
+              Library MS/MS spectra are queried by candidate compound and
+              ionization mode, retaining the highest-scoring spectrum per
+              compound.
+            </p>
+
             {hasMsmsCompounds && (
-              <p className="compare-hint">Click row to compare spectra.</p>
+              <p className="compare-hint">
+                Click any row below to compare experimental and library MS/MS
+                spectra above.
+              </p>
             )}
             {!hasMsmsCompounds && (
               <p className="no-results">No results found for this query.</p>
             )}
 
-            {msmsResultsView.displayGroups.map((group) => (
+            {msmsResultsView.displayGroups.map((group, groupIndex) => (
               <ResultsDropdownGroup
-                key={group.adduct}
+                key={`${searchRunId}-${group.adduct}`}
+                resetKey={searchRunId}
                 adduct={group.adduct}
                 compounds={group.compounds}
+                defaultOpen={groupIndex === 0}
                 tableProps={{
+                  columnLabelOverrides: {
+                    massErrorPpm: "Precursor m/z Error (ppm)",
+                  },
                   extraColumns: [
                     {
                       header: "Spectrum Source",
@@ -593,14 +715,14 @@ const MsMsSearch = () => {
                       always: true,
                     },
                     {
-                      header: "Cosine Score",
+                      header: scoreColumnLabel,
                       key: "msmsCosineScore",
                       type: "number",
                       digits: 4,
                       always: true,
                     },
                     {
-                      header: "Collision Energy",
+                      header: "Collision Energy (eV)",
                       key: "collisionEnergy",
                       type: "number",
                       digits: 2,
@@ -621,49 +743,6 @@ const MsMsSearch = () => {
               />
             ))}
           </div>
-        )}
-
-        {selectedMatch?.spectrum?.peaks?.length > 0 &&
-        results?.experimentalSpectrum?.peaks?.length > 0 ? (
-          <div className="spectrum-graph-wrapper">
-            <MirroredSpectrum
-              title={
-                selectedMatch?.compoundName
-                  ? `Experimental vs ${selectedMatch.compoundName}`
-                  : selectedMatch?.compoundId
-                  ? `Experimental vs ${selectedMatch.compoundId}`
-                  : "Experimental vs Match"
-              }
-              experimentalPeaks={results.experimentalSpectrum.peaks}
-              compoundPeaks={selectedMatch.spectrum.peaks}
-              selectorOptions={allMatches.map((compound, index) => ({
-                value: compound?.msmsId ?? index,
-                label: [
-                  compound?.compoundName ||
-                    compound?.compoundId ||
-                    `Match ${index + 1}`,
-                  compound?.spectrumSource,
-                ]
-                  .filter(Boolean)
-                  .join(" | "),
-              }))}
-              selectedOptionIndex={selectedMatchIndex}
-              onSelectOption={(index) =>
-                setSelectedMatchId(allMatches[index]?.msmsId ?? null)
-              }
-              selectorAriaLabel="Select MS/MS match"
-            />
-          </div>
-        ) : (
-          results?.experimentalSpectrum && (
-            <div className="spectrum-graph-wrapper">
-              <h3>Experimental Spectrum</h3>
-              <SpectrumGraph
-                peaks={normalizePeaks(results.experimentalSpectrum.peaks)}
-                precursorMz={results.precursorMz}
-              />
-            </div>
-          )
         )}
       </div>
     </div>

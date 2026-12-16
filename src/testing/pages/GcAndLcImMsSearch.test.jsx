@@ -84,6 +84,7 @@ describe("GcMsSearch", () => {
 
     expect(await screen.findByRole("cell", { name: "-75.00" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "-4.76" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "1575.00" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "8" })).toBeInTheDocument();
   });
 });
@@ -173,5 +174,6 @@ describe("LcImMsSearch", () => {
     expect(screen.getByRole("cell", { name: "-0.825" })).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "-0.28" })).toBeInTheDocument();
     expect(screen.getByText("Detected: [M+Na]+")).toBeInTheDocument();
+    expect(screen.getByText(/RT 6\.00 min/i)).toBeInTheDocument();
   });
 });

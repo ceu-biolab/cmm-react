@@ -110,4 +110,53 @@ describe("LcMsSearch", () => {
     // Feature tab surfaces the detected adduct
     expect(screen.getByText("Detected: [M+Na]+")).toBeInTheDocument();
   });
+
+  it("aligns all 20 LC-MS demo features 1:1 with their composite spectra and displays inline 400 ProblemDetail errors", async () => {
+    const user = userEvent.setup();
+
+    axios.post.mockRejectedValueOnce({
+      response: {
+        status: 400,
+        data: {
+          title: "Validation failed",
+          detail: "Request validation failed",
+          errors: {
+            tolerance: "must be less than or equal to 100",
+          },
+        },
+      },
+    });
+
+    render(
+      <BrowserRouter>
+        <LcMsSearch />
+      </BrowserRouter>
+    );
+
+    await user.click(screen.getByRole("button", { name: /load demo data/i }));
+    await user.click(screen.getByRole("button", { name: /submit/i }));
+
+    await waitFor(() => expect(axios.post).toHaveBeenCalledTimes(1));
+    const [, payload] = axios.post.mock.calls[0];
+
+    expect(payload.mz).toHaveLength(20);
+    expect(payload.retentionTimes).toHaveLength(20);
+    expect(payload.compositeSpectrum).toHaveLength(20);
+    expect(payload.mz).not.toContain(534.31616);
+
+    // Every feature's experimental m/z appears (within 0.001 Da) in its own composite spectrum
+    payload.mz.forEach((mzVal, index) => {
+      const spectrumMzs = Object.keys(payload.compositeSpectrum[index]).map(Number);
+      const hasSelfPeak = spectrumMzs.some((peakMz) => Math.abs(peakMz - mzVal) < 0.001);
+      expect(hasSelfPeak).toBe(true);
+    });
+
+    const alertBanner = await screen.findByText(
+      /We couldn't run LC-MS search/i
+    );
+    expect(alertBanner).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/must be less than or equal to 100/i).length
+    ).toBeGreaterThanOrEqual(1);
+  });
 });
