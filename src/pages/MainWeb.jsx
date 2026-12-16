@@ -11,6 +11,7 @@ const FALLBACK_STATS = {
   msmsSpectra: 455000,
   gcmsSpectra: 0,
   ccsRecords: 173000,
+  cemsRecords: 0,
 };
 
 const formatCompact = (value) =>
@@ -39,7 +40,7 @@ const toolGroups = [
       {
         title: "Browse Search",
         description:
-          "Explore compounds directly by name, formula, mass, or identifier.",
+          "Explore compounds directly by name or molecular formula.",
         to: "/browse-search",
       },
     ],
@@ -225,12 +226,15 @@ const MainWeb = () => {
   const statItems = useMemo(() => {
     const totalSpectra =
       (Number(stats.msmsSpectra) || 0) + (Number(stats.gcmsSpectra) || 0);
-
-    return [
+    const items = [
       { label: "Compounds", value: stats.compounds },
       { label: "Spectra", value: totalSpectra },
       { label: "CCS Records", value: stats.ccsRecords },
     ];
+    if (Number(stats.cemsRecords) > 0) {
+      items.push({ label: "CE-MS Records", value: stats.cemsRecords });
+    }
+    return items;
   }, [stats]);
 
   return (
@@ -276,19 +280,6 @@ const MainWeb = () => {
               />
             </a>
           ))}
-          <div
-            className="organization-item organization-placeholder"
-            role="img"
-            aria-label="CEU-BIOLAB logo placeholder"
-          >
-            <span className="organization-placeholder-mark" aria-hidden="true">
-              B
-            </span>
-            <span>
-              <strong>CEU-BIOLAB</strong>
-              <small>Logo coming soon</small>
-            </span>
-          </div>
         </div>
       </section>
 

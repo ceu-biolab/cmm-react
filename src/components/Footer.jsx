@@ -13,20 +13,38 @@ const Footer = () => {
           <h4 className="footer-heading">About</h4>
           <ul>
             <li>
-              <a href="https://cembio.uspceu.es">
+              <a
+                href="https://cembio.uspceu.es"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Center for Metabolomics and Bioanalysis (CEMBIO)
               </a>
             </li>
             <li>
-              <a href="https://www.uspceu.com">Universidad CEU San Pablo</a>
+              <a
+                href="https://www.uspceu.com"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Universidad CEU San Pablo
+              </a>
             </li>
             <li>
-              <a href="https://www.uspceu.com/alumnos/facultades/eps/conoce-la-facultad">
+              <a
+                href="https://www.uspceu.com/alumnos/facultades/eps/conoce-la-facultad"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Escuela Politécnica Superior
               </a>
             </li>
             <li>
-              <a href="https://www.uspceu.com/oferta/grado/ingenieria-biomedica">
+              <a
+                href="https://www.uspceu.com/oferta/grado/ingenieria-biomedica"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 Laboratorio de Ingeniería Biomédica
               </a>
             </li>
@@ -51,24 +69,67 @@ const Footer = () => {
           <h4 className="footer-heading">Data Sources</h4>
           <ul>
             <li>
-              <a href="https://www.genome.jp/kegg/">KEGG</a>
-            </li>
-            <li>
-              <a href="https://www.lipidmaps.org">Lipid Maps</a>
-            </li>
-            <li>
-              <a href="https://www.hmdb.ca">HMDB</a>
-            </li>
-            <li>
-              <a href="https://www.npatlas.org">NP Atlas</a>
-            </li>
-            <li>
-              <a href="https://www.knapsackfamily.com/KNApSAcK/">
-                KNApSAcK Metabolomics
+              <a
+                href="https://www.genome.jp/kegg/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                KEGG
               </a>
             </li>
             <li>
-              <a href="https://minedatabase.mcs.anl.gov/#/home">MINE</a>
+              <a
+                href="https://www.lipidmaps.org"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                LIPID MAPS
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://www.hmdb.ca"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                HMDB
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://www.ebi.ac.uk/chebi/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                ChEBI
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://pubchem.ncbi.nlm.nih.gov/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                PubChem
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://www.npatlas.org"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                NP Atlas
+              </a>
+            </li>
+            <li>
+              <a
+                href="https://www.knapsackfamily.com/KNApSAcK/"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                KNApSAcK Metabolomics
+              </a>
             </li>
           </ul>
         </div>

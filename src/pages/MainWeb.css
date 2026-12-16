@@ -80,8 +80,8 @@
 
 .home-page .home-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  width: min(720px, 100%);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  width: min(860px, 100%);
   margin: 2rem auto 0;
   padding: 1rem 0.5rem;
   border: 1px solid rgba(89, 77, 168, 0.12);
@@ -122,13 +122,13 @@
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(1rem, 3vw, 2rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 3vw, 2.5rem);
   align-items: center;
-  width: min(960px, calc(100% - 2rem));
+  width: min(720px, calc(100% - 2rem));
   margin-top: clamp(2rem, 4vw, 3rem);
   margin-bottom: -42px;
-  padding: 0.7rem 1.25rem;
+  padding: 0.7rem 1.5rem;
   transform: translateY(42px);
   border: 1px solid rgba(45, 45, 64, 0.09);
   border-radius: 14px;
@@ -160,41 +160,6 @@
 
 .organization-logo-cembio {
   max-width: 225px;
-}
-
-.organization-placeholder {
-  gap: 0.75rem;
-  text-align: left;
-}
-
-.organization-placeholder-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 3.2rem;
-  height: 3.2rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 50%;
-  color: var(--home-accent-dark);
-  font-size: 1.2rem;
-  font-weight: 760;
-}
-
-.organization-placeholder strong,
-.organization-placeholder small {
-  display: block;
-}
-
-.organization-placeholder strong {
-  font-size: 1rem;
-  letter-spacing: 0.04em;
-}
-
-.organization-placeholder small {
-  margin-top: 0.2rem;
-  color: var(--home-muted);
-  font-size: 0.72rem;
 }
 
 .home-page .home-tools {
@@ -426,24 +391,6 @@
     padding: 0.5rem;
   }
 
-  .organization-placeholder {
-    gap: 0.45rem;
-  }
-
-  .organization-placeholder-mark {
-    width: 2.4rem;
-    height: 2.4rem;
-    font-size: 0.95rem;
-  }
-
-  .organization-placeholder strong {
-    font-size: 0.72rem;
-  }
-
-  .organization-placeholder small {
-    font-size: 0.62rem;
-  }
-
   .home-page .publication-row {
     grid-template-columns: 1fr;
   }
@@ -484,13 +431,5 @@
 
   .organization-item {
     height: 86px;
-  }
-
-  .organization-placeholder strong {
-    font-size: 0.9rem;
-  }
-
-  .organization-placeholder small {
-    font-size: 0.68rem;
   }
 }
