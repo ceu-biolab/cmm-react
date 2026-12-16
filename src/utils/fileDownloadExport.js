@@ -1,9 +1,17 @@
-const escapeXml = (value) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+import { createXlsxWorkbook } from "./xlsxWriter";
+
+const FEATURE_META_COLUMNS = [
+  { key: "experimentalMz", header: "Experimental m/z" },
+  { key: "experimentalRt", header: "Experimental RT (min)" },
+  { key: "experimentalCcs", header: "Experimental CCS (Å²)" },
+  { key: "experimentalMt", header: "Experimental MT (min)" },
+  { key: "experimentalRmt", header: "Experimental RMT" },
+  {
+    key: "experimentalEffMob",
+    header: "Experimental Eff. Mobility (mm²/(kV·min))",
+  },
+  { key: "detectedAdduct", header: "Detected Adduct" },
+];
 
 export const serializeExportValue = (value) => {
   if (value === null || value === undefined) {
@@ -21,9 +29,40 @@ export const serializeExportValue = (value) => {
   return String(value);
 };
 
+const toSpreadsheetCellValue = (value) => {
+  if (value === null || value === undefined || value === "") {
+    return "";
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === "boolean") {
+    return value ? "Yes" : "No";
+  }
+
+  return serializeExportValue(value);
+};
+
 const escapeCsvValue = (value) => {
   const serialized = serializeExportValue(value);
   return `"${serialized.replace(/"/g, '""')}"`;
+};
+
+const normalizeFeatureMeta = (rawMeta = {}) => {
+  if (!rawMeta || typeof rawMeta !== "object") {
+    return {};
+  }
+
+  const cleaned = {};
+  FEATURE_META_COLUMNS.forEach(({ key }) => {
+    const val = rawMeta[key];
+    if (val !== null && val !== undefined && val !== "") {
+      cleaned[key] = val;
+    }
+  });
+  return cleaned;
 };
 
 export const normalizeExportGroups = (groups = []) =>
@@ -32,18 +71,30 @@ export const normalizeExportGroups = (groups = []) =>
         featureIndex: group?.featureIndex ?? index + 1,
         featureLabel:
           group?.featureLabel || group?.label || `Feature ${index + 1}`,
+        featureMeta: normalizeFeatureMeta(group?.featureMeta),
         compounds: Array.isArray(group?.compounds) ? group.compounds : [],
       }))
     : [];
 
+const getActiveFeatureMetaColumns = (normalizedGroups) =>
+  FEATURE_META_COLUMNS.filter(({ key }) =>
+    normalizedGroups.some(
+      (group) =>
+        group.featureMeta[key] !== undefined &&
+        group.featureMeta[key] !== null &&
+        group.featureMeta[key] !== ""
+    )
+  );
+
 const sanitizeWorksheetName = (name, index, usedNames) => {
   const fallback = `Feature ${index + 1}`;
-  const cleanName = String(name || fallback)
-    .replace(/[\]:*?/\\]/g, " ")
-    .replace(/\[/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 31) || fallback;
+  const cleanName =
+    String(name || fallback)
+      .replace(/[\]:*?/\\]/g, " ")
+      .replace(/\[/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 31) || fallback;
 
   let nextName = cleanName;
   let suffix = 2;
@@ -57,37 +108,6 @@ const sanitizeWorksheetName = (name, index, usedNames) => {
   usedNames.add(nextName);
   return nextName;
 };
-
-const buildSpreadsheetXmlCell = (value) => {
-  const serialized = serializeExportValue(value);
-  const cellType =
-    typeof value === "number" && Number.isFinite(value) ? "Number" : "String";
-
-  return `<Cell><Data ss:Type="${cellType}">${escapeXml(serialized)}</Data></Cell>`;
-};
-
-const buildSpreadsheetXmlRows = (data = [], headers = [], keys = []) => {
-  const headerRow = `<Row>${headers
-    .map((header) => buildSpreadsheetXmlCell(header))
-    .join("")}</Row>`;
-  const dataRows = data
-    .map(
-      (row) =>
-        `<Row>${keys.map((key) => buildSpreadsheetXmlCell(row[key])).join("")}</Row>`
-    )
-    .join("");
-
-  return `${headerRow}${dataRows}`;
-};
-
-const buildWorkbook = (worksheets) => `<?xml version="1.0"?>
-  <?mso-application progid="Excel.Sheet"?>
-  <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
-    xmlns:o="urn:schemas-microsoft-com:office:office"
-    xmlns:x="urn:schemas-microsoft-com:office:excel"
-    xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-    ${worksheets}
-  </Workbook>`;
 
 const pickExportKeys = (row = {}, keys = []) =>
   keys.reduce((acc, key) => {
@@ -104,7 +124,13 @@ export const buildCsvContent = ({
   const normalizedGroups = normalizeExportGroups(groups);
 
   if (normalizedGroups.length) {
-    const csvHeaders = ["Feature Index", "Feature", ...headers];
+    const activeMetaColumns = getActiveFeatureMetaColumns(normalizedGroups);
+    const csvHeaders = [
+      "Feature Index",
+      "Feature",
+      ...activeMetaColumns.map((col) => col.header),
+      ...headers,
+    ];
     const csvRows = [csvHeaders.map(escapeCsvValue).join(",")];
 
     normalizedGroups.forEach((group) => {
@@ -112,6 +138,7 @@ export const buildCsvContent = ({
         const values = [
           group.featureIndex,
           group.featureLabel,
+          ...activeMetaColumns.map((col) => group.featureMeta[col.key] ?? ""),
           ...keys.map((key) => row[key]),
         ].map(escapeCsvValue);
         csvRows.push(values.join(","));
@@ -140,6 +167,7 @@ export const buildJsonContent = ({ data = [], keys = [], groups }) => {
         features: normalizedGroups.map((group) => ({
           featureIndex: group.featureIndex,
           featureLabel: group.featureLabel,
+          ...group.featureMeta,
           compounds: group.compounds.map((row) => pickExportKeys(row, keys)),
         })),
       },
@@ -161,31 +189,44 @@ export const buildExcelContent = ({
 
   if (normalizedGroups.length) {
     const usedNames = new Set();
-    const worksheets = normalizedGroups
-      .map((group, index) => {
-        const worksheetName = sanitizeWorksheetName(
-          group.featureLabel,
-          index,
-          usedNames
-        );
-        const rows = buildSpreadsheetXmlRows(group.compounds, headers, keys);
+    const activeMetaColumns = getActiveFeatureMetaColumns(normalizedGroups);
+    const sheetHeaders = [
+      ...activeMetaColumns.map((col) => col.header),
+      ...headers,
+    ];
 
-        return `
-          <Worksheet ss:Name="${escapeXml(worksheetName)}">
-            <Table>${rows}</Table>
-          </Worksheet>
-        `;
-      })
-      .join("");
+    const sheets = normalizedGroups.map((group, index) => {
+      const worksheetName = sanitizeWorksheetName(
+        group.featureLabel,
+        index,
+        usedNames
+      );
+      const rows = group.compounds.map((row) => [
+        ...activeMetaColumns.map((col) =>
+          toSpreadsheetCellValue(group.featureMeta[col.key])
+        ),
+        ...keys.map((key) => toSpreadsheetCellValue(row[key])),
+      ]);
 
-    return buildWorkbook(worksheets);
+      return {
+        name: worksheetName,
+        headers: sheetHeaders,
+        rows,
+      };
+    });
+
+    return createXlsxWorkbook(sheets);
   }
 
-  const rows = buildSpreadsheetXmlRows(data, headers, keys);
+  const rows = (data || []).map((row) =>
+    keys.map((key) => toSpreadsheetCellValue(row[key]))
+  );
 
-  return buildWorkbook(`
-    <Worksheet ss:Name="Results">
-      <Table>${rows}</Table>
-    </Worksheet>
-  `);
+  return createXlsxWorkbook([
+    {
+      name: "Results",
+      headers,
+      rows,
+    },
+  ]);
 };
