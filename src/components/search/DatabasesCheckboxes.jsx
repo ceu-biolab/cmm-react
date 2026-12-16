@@ -8,6 +8,9 @@ const DatabasesSelection = ({
   onChange,
   className = "",
   label = "Databases",
+  required = false,
+  error = "",
+  helperText = "",
 }) => {
   const nonAllDatabases = DATABASE_OPTIONS.filter((db) => db !== "ALL");
   const allSelected = nonAllDatabases.every((db) =>
@@ -15,8 +18,20 @@ const DatabasesSelection = ({
   );
 
   return (
-    <div className={`databases-div ${className}`}>
-      <label className="inner-column-label">{label}</label>
+    <div
+      className={`databases-div field-group ${
+        error ? "has-field-error" : ""
+      } ${className}`.trim()}
+    >
+      <label className="inner-column-label">
+        {label}
+        {required ? (
+          <span className="required-indicator" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
+      </label>
       <div className="checkboxes">
         {DATABASE_OPTIONS.map((db) => (
           <label key={db}>
@@ -32,6 +47,12 @@ const DatabasesSelection = ({
           </label>
         ))}
       </div>
+      {helperText ? <div className="field-helper-text">{helperText}</div> : null}
+      {error ? (
+        <div className="field-error-text" role="alert">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 };

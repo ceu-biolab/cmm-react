@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   parseCompositeSpectra,
   parseNumberList,
@@ -75,24 +75,48 @@ const TextBoxInput = ({
   placeholder: customPlaceholder = "",
   required = false,
   validationMode = "numbers",
+  error = "",
+  helperText = "",
 }) => {
-  const [error, setError] = useState("");
+  const textareaId = useId();
+  const fileInputId = `${textareaId}-file`;
+  const errorId = `${textareaId}-error`;
+  const helperId = `${textareaId}-helper`;
+
+  const [localError, setLocalError] = useState("");
   const typingTimeout = useRef(null);
+  const lastUserValueRef = useRef(null);
+
+  const stringValue = value === null || value === undefined ? "" : String(value);
+
+  useEffect(
+    () => () => {
+      clearTimeout(typingTimeout.current);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (stringValue !== lastUserValueRef.current) {
+      clearTimeout(typingTimeout.current);
+      setLocalError("");
+    }
+  }, [stringValue]);
 
   const validateInput = (val) => {
-    const trimmed = val.trim();
+    const trimmed = String(val ?? "").trim();
     if (!trimmed) {
-      if (required) setError("This field is required");
-      else setError("");
+      if (required) setLocalError("This field is required.");
+      else setLocalError("");
       return;
     }
 
     if (validationMode === "json") {
       try {
         JSON.parse(trimmed);
-        setError("");
+        setLocalError("");
       } catch {
-        setError("Invalid JSON");
+        setLocalError("Invalid JSON.");
       }
       return;
     }
@@ -105,113 +129,146 @@ const TextBoxInput = ({
         : parseNumberList(trimmed).invalids;
 
     if (invalids.length > 0) {
-      setError(`Invalid entries: ${invalids.join(", ")}`);
+      const preview = invalids.slice(0, 4).join(", ");
+      const suffix = invalids.length > 4 ? ` (+${invalids.length - 4} more)` : "";
+      setLocalError(`Invalid entries: ${preview}${suffix}`);
     } else {
-      setError("");
+      setLocalError("");
     }
   };
 
-  const handleInputChange = (e) => {
-    const val = e.target.value;
-    onChange(e); // Always let React state update first
+  const handleInputChange = (event) => {
+    const val = event.target.value;
+    lastUserValueRef.current = val;
+    onChange(event);
 
-    // Cancel previous validation while typing fast
     clearTimeout(typingTimeout.current);
-
-    // Wait 500ms before validating — debounce behavior
-    typingTimeout.current = setTimeout(() => validateInput(val), 500);
+    typingTimeout.current = setTimeout(() => validateInput(val), 450);
   };
 
-  const handleBlur = (e) => {
-    // Force validation once user leaves the textarea
-    validateInput(e.target.value);
+  const handleBlur = (event) => {
+    clearTimeout(typingTimeout.current);
+    validateInput(event.target.value);
   };
 
   const handleFileUpload = (event) => {
-    const file = event.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const text = e.target.result;
-        if (validationMode === "json") {
-          onChange({
-            target: {
-              name,
-              value: text,
-            },
-          });
-          validateInput(text);
-          return;
-        }
-
-        if (
-          validationMode === "mzIntensityPairs" ||
-          validationMode === "spectrum"
-        ) {
-          const { peaks, invalids } = parsePeakList(text);
-          if (!peaks.length || invalids.length) {
-            setError(
-              invalids.length
-                ? `Invalid entries: ${invalids.join(", ")}`
-                : "No valid spectrum peaks found in file"
-            );
-            return;
-          }
-
-          onChange({
-            target: {
-              name,
-              value: serializePeakListForInput(peaks),
-            },
-          });
-          setError("");
-          return;
-        }
-
-        if (validationMode === "compositeSpectrum") {
-          const { invalids } = parseCompositeSpectra(text);
-          if (invalids.length) {
-            setError(`Invalid entries: ${invalids.join(", ")}`);
-            return;
-          }
-
-          onChange({
-            target: {
-              name,
-              value: text,
-            },
-          });
-          setError("");
-          return;
-        }
-
-        const { values: numbers, invalids } = parseNumberList(text);
-
-        if (!numbers.length || invalids.length) {
-          setError("No valid numeric values found in file");
-          return;
-        }
-
-        onChange({
-          target: {
-            name,
-            value: serializeNumberListForInput(numbers),
-          },
-        });
-        setError("");
-      };
-      reader.readAsText(file);
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) {
+      return;
     }
+
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+      const text = String(loadEvent.target?.result ?? "");
+
+      if (validationMode === "json") {
+        lastUserValueRef.current = text;
+        onChange({ target: { name, value: text } });
+        validateInput(text);
+        return;
+      }
+
+      if (
+        validationMode === "mzIntensityPairs" ||
+        validationMode === "spectrum"
+      ) {
+        const { peaks, invalids } = parsePeakList(text);
+        if (!peaks.length || invalids.length) {
+          setLocalError(
+            invalids.length
+              ? `Invalid entries: ${invalids.slice(0, 4).join(", ")}`
+              : "No valid spectrum peaks found in file."
+          );
+          return;
+        }
+
+        const serialized = serializePeakListForInput(peaks);
+        lastUserValueRef.current = serialized;
+        onChange({ target: { name, value: serialized } });
+        setLocalError("");
+        return;
+      }
+
+      if (validationMode === "compositeSpectrum") {
+        const { invalids } = parseCompositeSpectra(text);
+        if (invalids.length) {
+          setLocalError(`Invalid entries: ${invalids.slice(0, 4).join(", ")}`);
+          return;
+        }
+
+        lastUserValueRef.current = text;
+        onChange({ target: { name, value: text } });
+        setLocalError("");
+        return;
+      }
+
+      const { values: numbers, invalids } = parseNumberList(text);
+      if (!numbers.length || invalids.length) {
+        setLocalError(
+          invalids.length
+            ? `Invalid entries in file: ${invalids.slice(0, 4).join(", ")}`
+            : "No valid numeric values found in file."
+        );
+        return;
+      }
+
+      const serialized = serializeNumberListForInput(numbers);
+      lastUserValueRef.current = serialized;
+      onChange({ target: { name, value: serialized } });
+      setLocalError("");
+    };
+    reader.readAsText(file);
   };
 
+  const displayError = error || localError;
+  const describedBy = [
+    helperText ? helperId : null,
+    displayError ? errorId : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={`inner-column ${customClassName}`}>
-      <label className="inner-column-label">{label}</label>
+    <div
+      className={`inner-column field-group ${
+        displayError ? "has-field-error" : ""
+      } ${customClassName}`.trim()}
+    >
+      <div className="textbox-label-row">
+        <label className="inner-column-label" htmlFor={textareaId}>
+          {label}
+          {required ? (
+            <span className="required-indicator" aria-hidden="true">
+              {" "}
+              *
+            </span>
+          ) : null}
+        </label>
+
+        <label
+          htmlFor={fileInputId}
+          className="custom-file-upload"
+          title="Load values from a plain-text file (.txt, .csv, .tsv, .json)"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="currentColor"
+            className="bi bi-file-earmark-arrow-up-fill"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="M9.293 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.707A1 1 0 0 0 13.707 4L10 .293A1 1 0 0 0 9.293 0M9.5 3.5v-2l3 3h-2a1 1 0 0 1-1-1M6.354 9.854a.5.5 0 0 1-.708-.708l2-2a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 8.707V12.5a.5.5 0 0 1-1 0V8.707z" />
+          </svg>
+          <span>Upload</span>
+        </label>
+      </div>
 
       <textarea
+        id={textareaId}
         name={name}
-        className="experimental-masses"
-        value={value}
+        className={`experimental-masses ${displayError ? "input-invalid" : ""}`.trim()}
+        value={stringValue}
         onChange={handleInputChange}
         onBlur={handleBlur}
         placeholder={
@@ -220,30 +277,26 @@ const TextBoxInput = ({
         }
         rows="6"
         required={required}
-        style={error ? { borderColor: "red" } : {}}
+        aria-invalid={displayError ? "true" : undefined}
+        aria-describedby={describedBy || undefined}
       />
 
-      {error && (
-        <div style={{ color: "red", fontSize: "0.9em", marginTop: "4px" }}>
-          {error}
+      {helperText ? (
+        <div id={helperId} className="field-helper-text">
+          {helperText}
         </div>
-      )}
+      ) : null}
 
-      <label htmlFor={`file-upload-${name}`} className="custom-file-upload">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="currentColor"
-          className="bi bi-file-earmark-arrow-up-fill"
-          viewBox="0 0 16 16"
-        >
-          <path d="M9.293 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.707A1 1 0 0 0 13.707 4L10 .293A1 1 0 0 0 9.293 0M9.5 3.5v-2l3 3h-2a1 1 0 0 1-1-1M6.354 9.854a.5.5 0 0 1-.708-.708l2-2a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1-.708.708L8.5 8.707V12.5a.5.5 0 0 1-1 0V8.707z" />
-        </svg>
-      </label>
+      {displayError ? (
+        <div id={errorId} className="field-error-text" role="alert">
+          {displayError}
+        </div>
+      ) : null}
 
       <input
         type="file"
-        id={`file-upload-${name}`}
-        accept=".txt,.csv,.xls,.xlsx,.json"
+        id={fileInputId}
+        accept=".txt,.csv,.tsv,.json"
         onChange={handleFileUpload}
         style={{ display: "none" }}
       />

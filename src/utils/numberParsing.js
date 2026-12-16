@@ -1,4 +1,5 @@
 const DECIMAL_NUMBER_PATTERN = /^[-+]?(?:(?:\d+(?:[.,]\d*)?)|(?:[.,]\d+))(?:[eE][-+]?\d+)?$/;
+const EMPTY_SPECTRUM_PLACEHOLDERS = new Set(["-", "none", "empty", "{}"]);
 
 export const normalizeDecimalString = (value) =>
   String(value ?? "").trim().replace(",", ".");
@@ -64,7 +65,7 @@ const parsePeakToken = (token) => {
   const mz = parseFlexibleNumber(mzRaw);
   const intensity = parseFlexibleNumber(intensityRaw);
 
-  if (mz === null || intensity === null) {
+  if (mz === null || intensity === null || mz <= 0 || intensity < 0) {
     return null;
   }
 
@@ -102,6 +103,11 @@ export const parseCompositeSpectra = (value) => {
   const invalids = [];
 
   blocks.forEach((block, blockIndex) => {
+    if (EMPTY_SPECTRUM_PLACEHOLDERS.has(block.trim().toLowerCase())) {
+      spectra.push({});
+      return;
+    }
+
     const { peaks, invalids: blockInvalids } = parsePeakList(block);
     if (blockInvalids.length) {
       invalids.push(
@@ -136,11 +142,14 @@ export const serializePeakListForInput = (peaks = []) =>
 
 export const serializeCompositeSpectraForInput = (spectra = []) =>
   spectra
-    .map((spectrum) =>
-      Object.entries(spectrum || {})
-        .map(([mz, intensity]) => `${formatInputNumber(mz)}:${formatInputNumber(intensity)}`)
-        .filter((entry) => !entry.startsWith(":") && !entry.endsWith(":"))
-        .join("\n")
-    )
-    .filter(Boolean)
+    .map((spectrum) => {
+      const entries = Object.entries(spectrum || {})
+        .map(
+          ([mz, intensity]) =>
+            `${formatInputNumber(mz)}:${formatInputNumber(intensity)}`
+        )
+        .filter((entry) => !entry.startsWith(":") && !entry.endsWith(":"));
+
+      return entries.length ? entries.join("\n") : "-";
+    })
     .join("\n\n");

@@ -4,6 +4,7 @@ import {
   parseFlexibleNumber,
   parseNumberList,
   parsePeakList,
+  serializeCompositeSpectraForInput,
 } from "../../utils/numberParsing";
 
 describe("numberParsing", () => {
@@ -48,5 +49,26 @@ describe("numberParsing", () => {
       ],
       invalids: [],
     });
+  });
+
+  it("supports empty composite spectrum placeholders so partial feature lists align", () => {
+    expect(
+      parseCompositeSpectra("400.3432:100\n\n-\n\n422.32336:50")
+    ).toEqual({
+      spectra: [
+        { "400.3432": 100 },
+        {},
+        { "422.32336": 50 },
+      ],
+      invalids: [],
+    });
+
+    expect(
+      serializeCompositeSpectraForInput([
+        { 400.3432: 100 },
+        {},
+        { 422.32336: 50 },
+      ])
+    ).toBe("400.3432:100\n\n-\n\n422.32336:50");
   });
 });

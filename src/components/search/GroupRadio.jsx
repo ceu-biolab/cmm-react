@@ -1,4 +1,3 @@
-// RadioGroup.jsx
 const normalizeOption = (option) => {
   if (typeof option === "string" || typeof option === "number") {
     const normalizedValue = String(option);
@@ -35,9 +34,24 @@ const GroupRadio = ({
   onChange,
   className = "",
   children = null,
+  required = false,
+  error = "",
+  helperText = "",
 }) => (
-  <div className={`radio-group-div ${className}`}>
-    <label className="inner-column-label">{label}</label>
+  <div
+    className={`radio-group-div field-group ${
+      error ? "has-field-error" : ""
+    } ${className}`.trim()}
+  >
+    <label className="inner-column-label">
+      {label}
+      {required ? (
+        <span className="required-indicator" aria-hidden="true">
+          {" "}
+          *
+        </span>
+      ) : null}
+    </label>
     <div className="group-radio-options">
       {options.map((option, index) => {
         const normalizedOption = normalizeOption(option);
@@ -62,6 +76,12 @@ const GroupRadio = ({
       })}
     </div>
     {children ? <div className="group-radio-aux">{children}</div> : null}
+    {helperText ? <div className="field-helper-text">{helperText}</div> : null}
+    {error ? (
+      <div className="field-error-text" role="alert">
+        {error}
+      </div>
+    ) : null}
   </div>
 );
 

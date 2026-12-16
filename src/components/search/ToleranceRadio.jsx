@@ -1,27 +1,10 @@
-import { parseFlexibleNumber } from "../../utils/numberParsing";
+import { useId } from "react";
 import { MZ_TOLERANCE_MODE_OPTIONS } from "../../utils/searchOptions";
-
-const DEFAULT_MAX_BY_MODE = {
-  ppm: 100,
-  mda: 100,
-  da: 0.1,
-  percentage: 100,
-};
-
-const normalizeUnitOption = (option) => {
-  if (option && typeof option === "object") {
-    const value = String(option.value ?? "");
-    return {
-      value,
-      label: String(option.label ?? value),
-    };
-  }
-  const value = String(option ?? "");
-  return {
-    value,
-    label: value,
-  };
-};
+import {
+  normalizeToleranceUnitOption,
+  resolveMaxToleranceForMode,
+  validateToleranceValue,
+} from "../../utils/toleranceValidation";
 
 const ToleranceRadio = ({
   label = "Tolerance",
@@ -33,94 +16,105 @@ const ToleranceRadio = ({
   unitOptions = MZ_TOLERANCE_MODE_OPTIONS,
   maxByMode = {},
   className = "",
+  required = false,
+  error = "",
+  helperText = "",
+  placeholder = "",
 }) => {
-  const resolveMaxTolerance = (mode) => {
-    const normalizedMode = String(mode || "").trim().toLowerCase();
-    const normalizedOverrides = Object.entries(maxByMode || {}).reduce(
-      (acc, [key, value]) => {
-        acc[String(key).trim().toLowerCase()] = value;
-        return acc;
-      },
-      {}
-    );
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
+  const helperId = `${inputId}-helper`;
 
-    if (Object.hasOwn(normalizedOverrides, normalizedMode)) {
-      return normalizedOverrides[normalizedMode];
-    }
+  const stringValue =
+    toleranceValue === null || toleranceValue === undefined
+      ? ""
+      : String(toleranceValue);
 
-    if (Object.hasOwn(DEFAULT_MAX_BY_MODE, normalizedMode)) {
-      return DEFAULT_MAX_BY_MODE[normalizedMode];
-    }
+  const liveError = stringValue.trim()
+    ? validateToleranceValue(stringValue, mzToleranceMode, {
+        maxByMode,
+        required: false,
+        unitOptions,
+      })
+    : "";
 
-    return null;
-  };
+  const displayError = error || liveError;
+  const maxTolerance = resolveMaxToleranceForMode(mzToleranceMode, maxByMode);
+  const activeUnit = (unitOptions || [])
+    .map(normalizeToleranceUnitOption)
+    .find((unit) => unit.value === mzToleranceMode);
 
-  const emitValueChange = (name, value) => {
-    onChange({
-      target: {
-        name,
-        value,
-      },
-    });
-  };
+  const effectiveHelperText =
+    helperText ||
+    (maxTolerance !== null && activeUnit?.label
+      ? `Range: > 0 up to ${maxTolerance} ${activeUnit.label}`
+      : "");
 
-  const clampToleranceValue = (rawValue, mode) => {
-    const maxTolerance = resolveMaxTolerance(mode);
-    if (maxTolerance === null || rawValue === "") {
-      return rawValue;
-    }
-
-    const numeric = parseFlexibleNumber(rawValue);
-    if (numeric === null) {
-      return rawValue;
-    }
-
-    return numeric > maxTolerance ? String(maxTolerance) : rawValue;
-  };
-
-  const handleToleranceChange = (event) => {
-    const nextValue = clampToleranceValue(event.target.value, mzToleranceMode);
-    if (nextValue !== event.target.value) {
-      emitValueChange(inputName, nextValue);
-      return;
-    }
-    onChange(event);
-  };
-
-  const handleModeChange = (event) => {
-    onChange(event);
-
-    const limitedValue = clampToleranceValue(toleranceValue, event.target.value);
-    if (limitedValue !== toleranceValue) {
-      emitValueChange(inputName, limitedValue);
-    }
-  };
+  const describedBy = [
+    effectiveHelperText ? helperId : null,
+    displayError ? errorId : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <div className={`tolerance-div ${className}`}>
-      <label className="inner-column-label">{label}</label>
-      <input
-        type="text"
-        name={inputName}
-        value={toleranceValue}
-        onChange={handleToleranceChange}
-      />
-      {unitOptions.map((option) => {
-        const unit = normalizeUnitOption(option);
-        return (
-          <label key={unit.value}>
-            <input
-              className="radio"
-              type="radio"
-              name={modeName}
-              value={unit.value}
-              checked={mzToleranceMode === unit.value}
-              onChange={handleModeChange}
-            />
-            {unit.label}
-          </label>
-        );
-      })}
+    <div
+      className={`tolerance-div field-group ${
+        displayError ? "has-field-error" : ""
+      } ${className}`.trim()}
+    >
+      <label className="inner-column-label" htmlFor={inputId}>
+        {label}
+        {required ? (
+          <span className="required-indicator" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
+      </label>
+      <div className="tolerance-controls">
+        <input
+          id={inputId}
+          type="text"
+          inputMode="decimal"
+          name={inputName}
+          value={stringValue}
+          placeholder={placeholder}
+          onChange={onChange}
+          required={required}
+          aria-invalid={displayError ? "true" : undefined}
+          aria-describedby={describedBy || undefined}
+          className={displayError ? "input-invalid" : undefined}
+        />
+        <div className="tolerance-unit-options">
+          {unitOptions.map((option) => {
+            const unit = normalizeToleranceUnitOption(option);
+            return (
+              <label key={unit.value} className="tolerance-unit-label">
+                <input
+                  className="radio"
+                  type="radio"
+                  name={modeName}
+                  value={unit.value}
+                  checked={mzToleranceMode === unit.value}
+                  onChange={onChange}
+                />
+                {unit.label}
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      {effectiveHelperText ? (
+        <div id={helperId} className="field-helper-text">
+          {effectiveHelperText}
+        </div>
+      ) : null}
+      {displayError ? (
+        <div id={errorId} className="field-error-text" role="alert">
+          {displayError}
+        </div>
+      ) : null}
     </div>
   );
 };

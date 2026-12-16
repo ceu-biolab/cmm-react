@@ -27,6 +27,9 @@ const CeMsCompoundSelector = ({
   onChange,
   className = "",
   searchPlaceholder = "Search compounds",
+  required = false,
+  error = "",
+  helperText = "",
 }) => {
   const searchInputId = useId();
   const [searchTerm, setSearchTerm] = useState("");
@@ -73,12 +76,22 @@ const CeMsCompoundSelector = ({
     : "No compounds available for the current selection.";
 
   return (
-    <div className={className}>
+    <div
+      className={`field-group ${error ? "has-field-error" : ""} ${className}`.trim()}
+    >
       <label className="inner-column-label" htmlFor={searchInputId}>
         {label}
+        {required ? (
+          <span className="required-indicator" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
       </label>
 
-      <div className="ce-ms-compound-selector">
+      <div
+        className={`ce-ms-compound-selector ${error ? "input-invalid" : ""}`.trim()}
+      >
         <input
           className="ce-ms-compound-selector-search"
           id={searchInputId}
@@ -116,6 +129,12 @@ const CeMsCompoundSelector = ({
           )}
         </div>
       </div>
+      {helperText ? <div className="field-helper-text">{helperText}</div> : null}
+      {error ? (
+        <div className="field-error-text" role="alert">
+          {error}
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -123,10 +142,13 @@ const CeMsCompoundSelector = ({
 CeMsCompoundSelector.propTypes = {
   availableOptions: PropTypes.arrayOf(PropTypes.string),
   className: PropTypes.string,
+  error: PropTypes.string,
+  helperText: PropTypes.string,
   label: PropTypes.string.isRequired,
   name: PropTypes.string.isRequired,
   onChange: PropTypes.func.isRequired,
   options: PropTypes.arrayOf(PropTypes.string),
+  required: PropTypes.bool,
   searchPlaceholder: PropTypes.string,
   value: PropTypes.string,
 };

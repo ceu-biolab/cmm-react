@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { parseFlexibleNumber } from "../../utils/numberParsing";
 
 const TextInput = ({
@@ -7,44 +7,113 @@ const TextInput = ({
   value,
   onChange,
   placeholder,
-  className,
+  className = "",
   required = false,
   type,
+  error = "",
+  helperText = "",
+  disabled = false,
+  id,
 }) => {
-  const [error, setError] = useState("");
+  const generatedId = useId();
+  const inputId = id || generatedId;
+  const errorId = `${inputId}-error`;
+  const helperId = `${inputId}-helper`;
+  const [localError, setLocalError] = useState("");
+  const [touched, setTouched] = useState(false);
+
   const isNumericField =
-    type === "number" || ["mz", "tolerance", "mass"].includes(name);
+    type === "number" ||
+    ["mz", "tolerance", "mass", "temperature", "retentionIndex"].includes(name);
 
-  const handleInputChange = (e) => {
-    const val = e.target.value;
+  const stringValue = value === null || value === undefined ? "" : String(value);
 
-    if (!val && !required) {
-      setError("");
-      onChange(e);
+  useEffect(() => {
+    const trimmed = stringValue.trim();
+    if (!trimmed) {
+      setLocalError("");
       return;
     }
 
-    if (isNumericField && val && parseFlexibleNumber(val) === null) {
-      setError("Please enter a valid number");
+    if (isNumericField && parseFlexibleNumber(trimmed) !== null) {
+      setLocalError("");
+    }
+  }, [isNumericField, stringValue]);
+
+  const validateNumeric = (rawValue) => {
+    const trimmed = String(rawValue ?? "").trim();
+    if (!trimmed) {
+      setLocalError("");
+      return;
+    }
+
+    if (isNumericField && parseFlexibleNumber(trimmed) === null) {
+      setLocalError("Enter a valid number (e.g. 126.23 or 126,23).");
     } else {
-      setError("");
-      onChange(e);
+      setLocalError("");
     }
   };
 
+  const handleInputChange = (event) => {
+    const nextValue = event.target.value;
+    onChange(event);
+
+    if (touched) {
+      validateNumeric(nextValue);
+    } else if (isNumericField && parseFlexibleNumber(nextValue) !== null) {
+      setLocalError("");
+    }
+  };
+
+  const handleBlur = (event) => {
+    setTouched(true);
+    validateNumeric(event.target.value);
+  };
+
+  const displayError = error || localError;
+  const describedBy = [
+    helperText ? helperId : null,
+    displayError ? errorId : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <div className={className}>
-      <label className="inner-column-label">{label}</label>
+    <div className={`field-group ${displayError ? "has-field-error" : ""} ${className}`.trim()}>
+      <label className="inner-column-label" htmlFor={inputId}>
+        {label}
+        {required ? (
+          <span className="required-indicator" aria-hidden="true">
+            {" "}
+            *
+          </span>
+        ) : null}
+      </label>
       <input
+        id={inputId}
         type="text"
         inputMode={isNumericField ? "decimal" : undefined}
         name={name}
-        value={value}
+        value={stringValue}
         placeholder={placeholder}
         onChange={handleInputChange}
+        onBlur={handleBlur}
         required={required}
+        disabled={disabled}
+        aria-invalid={displayError ? "true" : undefined}
+        aria-describedby={describedBy || undefined}
+        className={displayError ? "input-invalid" : undefined}
       />
-      {error && <p style={{ color: "red", fontSize: "0.8rem" }}>{error}</p>}
+      {helperText ? (
+        <div id={helperId} className="field-helper-text">
+          {helperText}
+        </div>
+      ) : null}
+      {displayError ? (
+        <div id={errorId} className="field-error-text" role="alert">
+          {displayError}
+        </div>
+      ) : null}
     </div>
   );
 };

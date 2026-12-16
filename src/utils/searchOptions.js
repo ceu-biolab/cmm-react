@@ -64,6 +64,43 @@ export const RELATIVE_TOLERANCE_MODE_OPTIONS = [
   { value: "ABSOLUTE", label: "Absolute" },
 ];
 
+export const CCS_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "Å²" },
+];
+
+export const RI_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "RI units" },
+];
+
+export const MT_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "min" },
+];
+
+export const EFF_MOB_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "mm² / (kV·min)" },
+];
+
+export const RMT_TOLERANCE_MODE_OPTIONS = [
+  { value: "PERCENTAGE", label: "%" },
+  { value: "ABSOLUTE", label: "Absolute (RMT)" },
+];
+
+export const CEMS_POLARITY_OPTIONS = [
+  { value: "Direct", label: "Direct" },
+  { value: "Reverse", label: "Reverse" },
+];
+
+export const DEFAULT_MZ_TOLERANCE = "10";
+export const DEFAULT_FRAGMENT_MZ_TOLERANCE = "30";
+export const DEFAULT_GCMS_FRAGMENT_MZ_TOLERANCE = "100";
+export const DEFAULT_CCS_TOLERANCE = "2";
+export const DEFAULT_RI_TOLERANCE = "10";
+export const DEFAULT_CEMS_TOLERANCE = "10";
+
 const API_BASE = (() => {
   const configured = import.meta.env.VITE_API_URL || "/api/";
   return configured.endsWith("/") ? configured : `${configured}/`;
