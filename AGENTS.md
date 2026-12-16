@@ -4,26 +4,29 @@
 - Self update this file for future sessions when new general guidelines are given or can be inferred.
 - You can find a symlink to examples backend requests in __backend_request_examples/. Make sure to never modify anything in there.
 - For result pages that split output by feature tabs, include a top results summary viewer per active tab.
-- Multi-feature top summaries should stay compact and preserve feature boundaries in downloads: CSV with feature columns, JSON with a `features` array level, and Excel with one sheet per feature.
-- Keep one unified `External IDs` column across all results tables (include all available DB identifiers there).
+- Multi-feature top summaries should stay compact and preserve feature boundaries, `Adduct` / `Detected Adduct`, and feature experimental metadata in downloads: UTF-8 BOM CSV with feature columns, JSON with a `features` array level, and native OOXML `.xlsx` (`src/utils/xlsxWriter.js`) with one sheet per feature.
+- Keep one unified `External IDs` column across all results tables (include all available DB identifiers via shared `EXTERNAL_IDENTIFIER_CONFIG` in `src/utils/resultNormalization.js`, including `NPA`-padded NP Atlas IDs).
 - In tabbed feature results, compute matched adducts per active feature and only count adducts with `> 0` compounds.
 - In results tables, hide adduct sections with `0` compounds; show a single empty-state message only when total matches are `0`.
 - Keep adduct group ordering in results aligned with the adduct order shown in each form, except when the backend flags a `detectedAdduct` (LC-MS / LC-IM-MS), in which case pin the detected adduct first with a clean `"Detected"` badge, accent highlight, and auto-expanded table while keeping remaining adducts in form order.
-- Results table column headers toggle ascending/descending sorting within each table; preserve feature/adduct groups and the initial backend row order until a header is clicked.
-- Default adduct preselection should use the first six currently available options for the active ionization mode, not a hardcoded preferred list.
+- Results table column headers cycle ascending → descending → original backend row order within each table (resetting sort when a new search runs); preserve feature/adduct groups and snapshot submitted adducts/options when storing results.
+- Default adduct preselection should use the first six currently available options for the active ionization mode, not a hardcoded preferred list. Keep offline `FALLBACK_ADDUCTS` aligned with backend primary-only `/api/adducts` (excluding legacy aliases `[M+C3H9O]+`, `[M+C3H8ONa]+`, `[M+Hac-H]-`, `[2M+Hac-H]-`).
 - Keep the `Ionization Mode` section visually adjacent to the `Adducts` section because the controls are related.
 - In CE-MS forms, display buffer `description` labels from the backend, but keep submitting buffer `code` values.
 - In CE-MS forms, render buffer options in a limited-height scrollable list (same UX pattern as adduct lists).
-- Keep pathway rendering consistent across all result tables: preserve KEGG pathway hyperlinks via shared normalization (no page-specific divergence).
+- Keep pathway rendering consistent across all result tables: preserve KEGG pathway hyperlinks via shared normalization (no page-specific divergence), routing KEGG Network IDs (`nt\d{5}`) to `https://www.kegg.jp/entry/${id}`.
 - Remove unused legacy pages/routes instead of maintaining parallel deprecated result UIs.
-- Search forms should preselect the baseline default options where those controls exist: `PPM` m/z tolerance mode (except GC-MS fragment m/z tolerance which defaults to `100` `MDA`), `ALL` chemical alphabet (canonical `formulaType` key across all search endpoints, including CE-MS; Deuterium maps `ALL`/`CHNOPS`/`CHNOPSCL` to `ALLD`/`CHNOPSD`/`CHNOPSCLD`), positive ionization mode, `ALL` metabolites, `RP` chromatography mode, `NONE` modifiers, and the default databases (`HMDB`, `LIPIDMAPS`, `KEGG`, `INHOUSE`, `FAHFA`). `Clear Input` should reset back to those defaults.
+- Search forms should preselect baseline default options and sensible tolerance defaults where those controls exist: `10` `PPM` m/z tolerance (and `30` `PPM` for MS/MS & LC-MS/MS fragments, `100` `MDA` for GC-MS fragments, `2` `%` CCS, `10` `%` RI/MT/RMT/EffMob), `ALL` chemical alphabet (canonical `formulaType` key across all search endpoints, including CE-MS; Deuterium maps `ALL`/`CHNOPS`/`CHNOPSCL` to `ALLD`/`CHNOPSD`/`CHNOPSCLD`), positive ionization mode, `ALL` metabolites, `RP` chromatography mode, `NONE` modifiers, and the default databases (`HMDB`, `LIPIDMAPS`, `KEGG`, `INHOUSE`, `FAHFA`). `Clear Input` should reset back to those defaults and clear displayed results/errors.
 - Keep form behavior consistent across searches (naming, tolerance mode wiring, and reset behavior).
 - In CCS Search, default Chemical Alphabet to `ALL` and Buffer Gas to `N2`, including after `Clear Input`.
 - Keep `Deuterium` bundled with `Chemical Alphabet` in forms (rendered directly under/with that control, not detached in a separate section).
 - In numeric multi-value inputs, use only newlines and semicolons as value separators; commas are decimal separators and all API requests must send decimal points.
 - Allow decimal commas in numeric form inputs where numeric values make sense, but normalize submitted payloads to decimal points.
 - Keep spectra textarea formats consistent: use `m/z:intensity` peak entries separated by newlines or semicolons, and use blank lines between multiple composite spectra.
-- In GC-MS Search, support both `PERCENTAGE` (default) and `ABSOLUTE` retention index tolerance modes and `MDA`/`PPM` fragment m/z tolerance (up to 500), and show signed RI error in both absolute and relative (%) forms in results and downloads.
+- In GC-MS Search, support both `PERCENTAGE` (default) and `ABSOLUTE` retention index tolerance modes and `MDA`/`PPM` fragment m/z tolerance (up to 500), select matched library spectra by `matchedSpectrumId`, and show IUPAC signed RI error (`deltaRI` and `(deltaRI / dbRI) * 100`) in results and downloads.
+- Use standardized inline `FormErrorBanner` + field-level `fieldErrors` powered by RFC 7807 `ProblemDetail` parsing (`src/utils/apiError.js`) across all search pages; never use `window.alert()` or `react-toastify`.
+- Compound Details must only display data returned by the backend (never fetch external third-party APIs from the frontend) and should lazy-load `3dmol` dynamically only when `mol2`/`sdf` data is present.
+- Include accurate physical units in UI labels and result headers (`Da`, `Å²`, `mm² / (kV·min)`, `min`, `m/z`) and use true linear m/z axes for spectral plots (`MirroredSpectrum` / `SpectrumGraph`).
 - In form UI text, use `experimental m/z` terminology for entered m/z readings.
 - Browse Search supports `formulaType` (with `Deuterium`) and `exactName` filtering on `/api/browse-search`.
 - LC-MS/MS Search uses the batched backend endpoint `lcmsms-search`.
